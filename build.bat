@@ -1,6 +1,8 @@
 @echo on
 @setlocal enabledelayedexpansion
 
+set "PATH=E:\app\CMake\bin;E:\app\arm-none-linux-gnueabihf\bin;%PATH%"
+
 @SET PRJNAME=esz7
 @SET BUILDTYPE=%1
 @IF "%BUILDTYPE%" EQU "" (

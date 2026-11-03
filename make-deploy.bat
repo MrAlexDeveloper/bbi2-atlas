@@ -20,7 +20,6 @@ call :GET_CURRENT_DATE
 @echo Build project - %PRJNAME% ...
 call build.bat %BUILDTYPE%
 @if "%ERRORLEVEL%" NEQ "0" (
-    @pause
     @exit /b 1
 )
 
