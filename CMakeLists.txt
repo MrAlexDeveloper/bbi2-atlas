@@ -1,12 +1,20 @@
 cmake_minimum_required(VERSION 3.25)
 
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
 set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_COLOR_DIAGNOSTICS OFF)
 
-project(BBI2-ESZ7)
+find_program(ARM_GCC_COMPILER NAMES arm-none-linux-gnueabihf-gcc.exe arm-none-linux-gnueabihf-gcc REQUIRED)
+set(CMAKE_C_COMPILER ${ARM_GCC_COMPILER})
+
+project(BBI2-ESZ7 C)
 set(EXE esz7)
 
-set(CMAKE_C_COMPILER arm-none-linux-gnueabihf-gcc.exe)
+#set(CMAKE_MAKE_PROGRAM "E:/app/CLion/bin/cmake/win/x64/bin/cmake.exe")
+#set(CMAKE_C_COMPILER "arm-none-linux-gnueabihf-gcc.exe")
+#set(CMAKE_C_COMPILER "E:/app/arm-none-linux-gnueabihf/bin/arm-none-linux-gnueabihf-gcc.exe")
 
 set(CMAKE_C_STANDARD 11)
 #set(CMAKE_C_FLAGS "-Wall -Wextra -std=gnu11")
