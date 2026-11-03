@@ -9,7 +9,7 @@
 
 #define LOG_MAX_SIZE    (10 * 1024 * 1024) // 10 МБ
 #define LOG_MAX_FILES   5
-#define LOG_MSG_LEN     (1024*2)
+#define LOG_MSG_LEN     (1024*10)
 
 typedef enum log_type_t {
     INFO = 0,
