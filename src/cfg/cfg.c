@@ -1095,9 +1095,9 @@ bool cfg_save_esz7_status()
 {
     char buf[1024] = {0};
     DBGF(3, "save '%s'", cfg()->esz7_cfg_fname);
-    int fd = open(cfg()->esz7_cfg_fname, O_CREAT | O_TRUNC | O_WRONLY, 0640);
+    const int fd = open(cfg()->esz7_cfg_fname, O_CREAT | O_TRUNC | O_WRONLY, 0640);
     if (fd == -1) {
-        int err = errno;
+        const int err = errno;
         LOG(FATAL, "can't open file %s (%s)\n", cfg()->esz7_cfg_fname, strerror(err));
         DBGF(0, "\n\nERROR: can't open file %s (%s)\n", cfg()->esz7_cfg_fname, strerror(err));
         return FAIL;
