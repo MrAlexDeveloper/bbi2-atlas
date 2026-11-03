@@ -200,6 +200,8 @@ static bool main_services_run()
  */
 int main(int ac, char *av[])
 {
+    parse_help_args(ac, av);
+
     ensure_single_instance();
 
     tzset();
@@ -209,8 +211,6 @@ int main(int ac, char *av[])
     SetConsoleOutputCP(1251);
     setbuf(stdout, 0);
 #endif
-
-    parse_help_args(ac, av);
 
     if (!main_get_environment(ac, av)) {
         return 1;
