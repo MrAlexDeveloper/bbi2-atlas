@@ -23,7 +23,6 @@
 /*---------------------------------------------------------*/
 static atlas_t m_atlas = {
         .host = {},
-        .host_total = sizeof(m_atlas.host) / sizeof(m_atlas.host[0]),
         .npnts500 = 500,
         .packet = {},
         .packet.nbytes = 0,
@@ -40,8 +39,10 @@ inline atlas_t *atlas()
 /*---------------------------------------------------------*/
 bool atlas_run()
 {
+    m_atlas.host_total = sizeof(m_atlas.host) / sizeof(m_atlas.host[0]);
+    const host_t *cfg_hosts = cfg()->atlas_host;
     for (size_t i = 0; i < m_atlas.host_total; i++) {
-        memcpy(&m_atlas.host[i], &cfg()->atlas_host[i], sizeof(m_atlas.host[i]));
+        memcpy(&m_atlas.host[i], &cfg_hosts[i], sizeof(m_atlas.host[0]));
         m_atlas.host[i].sock1.fd = INVALID_SOCKET;
         m_atlas.host[i].sock2.fd = INVALID_SOCKET;
     }
