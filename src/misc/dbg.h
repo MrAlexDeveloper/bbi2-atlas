@@ -91,7 +91,7 @@ do { \
             *p_t_r = '\0'; \
             p_t_r--; \
         } \
-        snprintf(_buf_, sizeof(_buf_), FORMAT, __VA_ARGS__);      \
+        snprintf(_buf_, sizeof(_buf_), FORMAT, ##__VA_ARGS__);      \
         int _o_f_f_ = 0; \
         if (_buf_[0] == '\n') { \
             puts(""); \
@@ -111,7 +111,7 @@ do { \
     do { \
         if (debug_level >= (LEVEL)) { \
             DBG_LOCK(); \
-            DBGFNoNL(LEVEL, FORMAT "\n", __VA_ARGS__); \
+            DBGFNoNL(LEVEL, FORMAT "\n", ##__VA_ARGS__); \
             DBG_UNLOCK(); \
         } \
     } while(0)
