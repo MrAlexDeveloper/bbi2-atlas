@@ -114,13 +114,13 @@ int wits_thread_start(thr_t *thr)
          pthread_self(), thr->name, thr_type_to_string(thr->type));
 
     wits_t *wits = thr->payload;
-    if (wits->port == 0) {
+    if (wits->config.port == 0) {
         LOG(INFO, "%s port is zero - start canceled", thr->name);
         DBGF(1, "[tid:%08lX] --- finished %s", pthread_self(), thr->name);
         return 0;
     }
 
-    wits->sock.port = wits->port;
+    wits->sock.port = wits->config.port;
     socket_t *sock = &wits->sock;
     snprintf(sock->name, sizeof(sock->name), "%s", thr->name);
     LOG(INFO, "%s started on port %d", thr->name, sock->port);

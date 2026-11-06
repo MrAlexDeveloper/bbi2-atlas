@@ -128,10 +128,6 @@ typedef struct cfg_t
     int aps_wits_port;
     char aps_wits_serno[11];
 
-    // Atlas wits
-    char wits_host[64];
-    int wits_port;
-
     // Dual Pressure Transducer
     int dpt_delay;
 

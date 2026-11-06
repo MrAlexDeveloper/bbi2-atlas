@@ -17,13 +17,17 @@
 
 /*---------------------------------------------------------*/
 static wits_t m_wits = {
-    .packet.nmem = 0,
-    .packet.bytes = NULL,
-    .packet.nbytes = 0,
-    .sock = {.fd = INVALID_SOCKET},
-    .record_id = 1,
-    .logical_record_type = 151,
-    .config = {.fname = "wits.cfg"}
+        .packet.nmem = 0,
+        .packet.bytes = NULL,
+        .packet.nbytes = 0,
+        .sock = {.fd = INVALID_SOCKET},
+        .record_id = 1,
+        .logical_record_type = 151,
+        .config = {
+                .fname = "wits.cfg",
+                .host = {0},
+                .port = 0,
+        },
 };
 
 /*---------------------------------------------------------*/
@@ -39,7 +43,6 @@ static int compare(const void *a, const void *b)
     const wits_cfg_rec_t *r2 = (wits_cfg_rec_t *) b;
     return r1->code > r2->code;
 }
-
 
 
 //---------------------------------------------------------
@@ -60,6 +63,8 @@ static bool wits_create_default_config(const char *fname)
              "# To restore the default configuration - delete this file.\n"
              "# It will be recreated the next time app launch.\n"
              "#"
+             "\n"
+             "wits_port=0\n"
              "\n"
              "rec01=The_Well\n"
              "rec03=151\n"
@@ -130,23 +135,31 @@ static void wits_read_config()
         char *p1 = p0;
         char *p2 = p0;
 
-        while (*p2 != '\n' && *p2 != '\0') { p2++; }
+        while (*p2 != '\n' && *p2 != '\0') {
+            p2++;
+        }
         *p2 = '\0';
         p0 = p2 + 1;
 
         char *p = p1;
-        while (*p != '\0' && *p != '#') { p++; }
+        while (*p != '\0' && *p != '#') {
+            p++;
+        }
         *p = '\0';
 
         p = p1;
-        while (p < p2 && *p != '=') { p++; }
+        while (p < p2 && *p != '=') {
+            p++;
+        }
         if (*p == '=') {
             *p = '\0';
             p++;
         }
 
         m_wits.config.recs[m_wits.config.nrecs].item = WITS_REC_NONE;
-        if (strcasecmp(p1, "rec01") == 0) {
+        if (strcasecmp(p1, "port") == 0) {
+            m_wits.config.port = (int) strtol(p, NULL, 10);;
+        } else if (strcasecmp(p1, "rec01") == 0) {
             // wellid
             m_wits.config.recs[m_wits.config.nrecs].item = WITS_WELL_ID;
             m_wits.config.recs[m_wits.config.nrecs].code = 1;
@@ -182,19 +195,22 @@ static void wits_read_config()
 
     qsort(m_wits.config.recs, m_wits.config.nrecs, sizeof(m_wits.config.recs[0]), compare);
 
+    //
+    DBGF(1, "wits.port: %u", m_wits.config.port);
     if (debug_level >= 3) {
         for (int i = 0; i < wits()->config.nrecs; i++) {
             DBGF(3, "%d - %-3d - '%s'", wits()->config.recs[i].item, wits()->config.recs[i].code,
                  wits()->config.recs[i].text);
         }
     }
+
 }
 
 
 //---------------------------------------------------------
 inline void wits_send_data()
 {
-    if (wits()->port == 0) {
+    if (wits()->config.port == 0) {
         return;
     }
     pthread_mutex_lock(&wits()->mutex);
@@ -208,15 +224,13 @@ inline void wits_send_data()
 bool wits_run()
 {
     wits_read_config();
-    if (m_wits.port == 0) {
+    if (m_wits.config.port == 0) {
         LOG(INFO, "Wits port is zero - start canceled");
         DBG(1, "Wits port is zero - start canceled");
         return OK;
     }
 
     DBG(1);
-    m_wits.host = cfg()->wits_host;
-    m_wits.port = cfg()->wits_port;
     wits_packet_init();
     THR_START(thr, THR_DETACH, wits_thread_start, wits_thread_stop, &m_wits, false, "Wits");
     if (!thr) {

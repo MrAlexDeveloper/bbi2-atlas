@@ -92,10 +92,6 @@ static cfg_t m_cfg = {
         .pressure[1].pumps_max = 1000,
         .pressure[1].pumps_on_threshold = 100,
 
-        // --- ATLAS WITS ---
-        .wits_host = {0},
-        .wits_port = 0,
-
         // --- APS WITS ---
         .aps_wits_host = {0},
         .aps_wits_port = DEF_WITS_PORT,
@@ -340,8 +336,6 @@ static bool cfg_create_default_atlas(const char *fname)
              "host3=                    # адрес куда отправлять UDP данные\n"
              "port31=%-5d              # порт #1 для отправки\n"
              "port32=%-5d              # порт #2 для отправки\n"
-             "\n"
-             "wits_port=0               # WITS Network \n"
              "\n"
              "proto_ver=1               # 1 - pressure 1/2 + hookload, 2 - 1/2, ch:4, hkld\n"
              "\n"
@@ -1020,7 +1014,6 @@ void cfg_print_configuration()
         DBGF(1, "cfg.atlas_port32:       %u", m_cfg.atlas_host[2].port2);
 
         DBGF(1, "cfg.atlas_timeshift:    %u", m_cfg.atlas_timeshift);
-        DBGF(1, "cfg.wits_port:          %u", m_cfg.wits_port);
 
         DBGF(1, "cfg.atlas.ref:          %0.04f", m_cfg.adc_ref);
         DBGF(1, "cfg.atlas.scale_factor: %0.20f", m_cfg.adc_scale);

@@ -41,14 +41,14 @@ typedef struct wits_cfg_rec_t
 typedef struct wits_config_t
 {
     char fname[512];
+    const char host[64];
+    uint16_t port;
     int nrecs;
     wits_cfg_rec_t recs[32];
 } wits_config_t;
 
 typedef struct wits_t
 {
-    const char *host;
-    int port;
     socket_t sock;
     pthread_mutex_t mutex;
 
