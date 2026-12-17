@@ -4,9 +4,9 @@ call :GET_CURRENT_DATE
 :: -----------------------------------------------
 @setlocal enabledelayedexpansion
 
-@SET PRJNAME=bbi2-esz7
-@SET BUILDTYPE=Debug
-@SET EXEFILE=build-%BUILDTYPE%\esz7 
+@SET PRJNAME=bbi2-atlas
+@SET BUILDTYPE=Release
+@SET EXEFILE=build-%BUILDTYPE%\bbi2-atlas
 @SET DEPLOY_DIR=..\%PRJNAME%-deploy
 
 @IF NOT EXIST "CMakeLists.txt" (
@@ -77,6 +77,8 @@ xcopy /S /Y /H /Q * %TARGET_SRC_DIR%\*
 @rd /s /q %TARGET_SRC_DIR%\build-Debug 2>NUL
 @rd /s /q %TARGET_SRC_DIR%\dist-Release 2>NUL
 @rd /s /q %TARGET_SRC_DIR%\dist-Debug 2>NUL
+@rd /s /q %TARGET_SRC_DIR%\cmake-build-Release 2>NUL
+@rd /s /q %TARGET_SRC_DIR%\cmake-build-debug 2>NUL
 
 :: -----------------------------------------------
 @del /f /q %TARGET_BIN_DIR%.zip 2>NUL

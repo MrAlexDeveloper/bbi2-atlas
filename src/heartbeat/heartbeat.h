@@ -5,9 +5,9 @@
 #ifndef HEARTBEAT_H
 #define HEARTBEAT_H
 
-#include "thr_t.h"
-
 #include <stdbool.h>
+#include <pthread.h>
+#include <threads.h>
 
 typedef enum {
     NONE,
@@ -18,6 +18,12 @@ typedef enum {
 typedef struct heartbeat_t
 {
     pthread_mutex_t mutex;
+    pthread_condattr_t condattr;
+    pthread_cond_t cond;
+    thrd_t thread;
+    bool running;
+    bool shuttingdown;
+
     int gpio_base;
     int gpio_pin;
     char gpio_pin_value_fname[64];
@@ -25,8 +31,8 @@ typedef struct heartbeat_t
 
 #define HEARTBEAT_PIN 13
 
-bool heartbeat_run();
-int heartbeat_thread_start(thr_t *thr);
-int heartbeat_thread_stop(thr_t *thr);
+heartbeat_t *heartbeat(void);
+bool heartbeat_run(void);
+void heartbeat_thread_stop(void);
 
 #endif // HEARTBEAT_H

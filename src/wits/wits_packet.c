@@ -1,19 +1,19 @@
-//
-// Created by LAV on 25.08.2026.
-//
-
-
-#include "dbg.h"
-#include "utils.h"
-#include "wits.h"
+﻿/**
+  \file   wits_packet.c
+  \brief  Формирование пакетов WITS
+*/
 
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfg.h"
 #include "core.h"
+#include "dbg.h"
+#include "utils.h"
+#include "wits.h"
 
 //---------------------------------------------------------
-void wits_packet_init()
+void wits_packet_init(void)
 {
     wits_packet_free();
     wits()->packet.nbytes = 0;
@@ -22,9 +22,9 @@ void wits_packet_init()
 }
 
 //---------------------------------------------------------
-void wits_packet_free()
+void wits_packet_free(void)
 {
-    DBG(8);
+    DBG_VERBOSE("+\n");
     if (wits()->packet.bytes) {
         free(wits()->packet.bytes);
     }
@@ -34,42 +34,26 @@ void wits_packet_free()
 }
 
 //---------------------------------------------------------
-static int find_cfg_item(WITS_REC_ITEM item)
+static int find_cfg_item(const WITS_REC_ITEM item)
 {
     for (int i = 0; i < wits()->config.nrecs; i++) {
         if (wits()->config.recs[i].item == item) {
-            return i;;
-        };
+            return i;
+        }
     }
     return -1;
 }
-
 
 //---------------------------------------------------------
 static int make_wits_record(char *msg, int msg_sz)
 {
     msg[0] = '\0';
-    /*
-    # Updated: Thu Sep  3 14:44:23 2026
-    # Created: Wed Aug 26 22:10:37 2026
-    #
-    rec01=The Well      # 1. Идентификатор скважины
-    rec03=151           # 3. Идентификатор записи
-                        # 4. Идентификатор последовательности записи
-                        # 5. Дата
-                        # 6. Время
-    pressure1=21        # 21. Давление раствора на входе (среднее)
-    pressure2=42        # 41. Давление раствора на входе датчик #2 (среднее)
-    hookload=14         # 14. Вес на крюке (средний)
-    encoder1=12         # 12. Положение талевого блока
-    encoder2=0          #
-    */
 
-    const double PS1 = core()->data.values[0].avrg * cfg()->adc_scale; // Pressure Sensor #1
-    const double PS2 = core()->data.values[1].avrg * cfg()->adc_scale; // Pressure Sensor #2
-    const double HKLD = core()->data.HKLD24bit * cfg()->adc_scale; // Hookload
-    const int32_t ENC1 = core()->data.encoder1; // Weight
-    const int32_t ENC2 = core()->data.encoder2; // ?
+    const float PS1  = (float)core()->data.values[0].avrg * cfg()->esz7_dev.scale;
+    const float PS2  = (float)core()->data.values[1].avrg * cfg()->esz7_dev.scale;
+    const float HKLD = (float)core()->data.HKLD24bit * cfg()->esz7_dev.scale;
+    const int32_t ENC1 = core()->data.encoder1;
+    const int32_t ENC2 = core()->data.encoder2;
 
     const char *wellid = "The Well";
     int idx = find_cfg_item(WITS_WELL_ID);
@@ -88,9 +72,9 @@ static int make_wits_record(char *msg, int msg_sz)
     const int recid = 1;
     strftime(dat, sizeof(dat), "%y%m%d", &wits()->tm);
     strftime(tim, sizeof(tim), "%H%M%S", &wits()->tm);
-    int len = snprintf(msg, msg_sz, "&&\n%02d01%s\n%02d03%s\n%02d04%d\n%02d05%s\n%02d06%s\n",
-        recid, wellid, recid, rectype, recid, wits()->seqnum,
-        recid, dat, recid, tim);
+    int len = snprintf(msg, msg_sz, "&&\n%02d01%s\n%02d03%s\n%02d04%u\n%02d05%s\n%02d06%s\n",
+                       recid, wellid, recid, rectype, recid, wits()->seqnum,
+                       recid, dat, recid, tim);
     msg_sz -= len;
 
     for (int i = 0; i < wits()->config.nrecs && msg_sz > 3; i++) {
@@ -120,22 +104,22 @@ static int make_wits_record(char *msg, int msg_sz)
         char *str = strdup(msg);
         if (str) {
             replace(str, '\n', ' ');
-            DBGF(3, "%s", str);
+            DBG_DEBUG("%s\n", str);
             free(str);
         }
     }
-    return (int) strlen(msg);
+    return (int)strlen(msg);
 }
 
 //---------------------------------------------------------
-void wits_create_packet()
+void wits_create_packet(void)
 {
     if (wits()->packet.nmem == 0) {
-        wits()->packet.nmem = 256;
+        wits()->packet.nmem = 512;
         wits()->packet.bytes = malloc(wits()->packet.nmem);
     }
     wits()->tm = clock_get_local_time(&wits()->timestamp);
     wits()->seqnum++;
     wits()->packet.nbytes = make_wits_record(wits()->packet.bytes, wits()->packet.nmem);
-    DBGF(3, "created %d bytes message", wits()->packet.nbytes);
+    DBG_DEBUG("created %d bytes message\n", wits()->packet.nbytes);
 }

@@ -1,4 +1,4 @@
-# ESZ7 Ground Unit
+# BBI2 ATlas Ground Unit
 
 ## 1. Project Purpose
 
@@ -6,12 +6,12 @@ Replacement for a ground unit equipped with pressure and weight sensors.
 This project runs on Xilinx Zynq 2023.2 Linux (ARMv7).
 (Theoretically, it can run on any Linux or Windows system.)
 
-## 2. esz7
+## 2. bbi2-atlas
 
 ```
-ESZ7 Ver. 2.1.1 Oct 16 2025 (built Oct 24 2025 11:28:22)
+BBI2-ATLAS Ver. 2.1.1 Oct 16 2025 (built Oct 24 2025 11:28:22)
 
-Usage: esz7 [options] [-d <max_npnts>] [-v] [-h]
+Usage: bbi2-atlas [options] [-d <max_npnts>] [-v] [-h]
 Where options are:
 --mode <type>       - operating mode (supported types: Atlas, ADS, SureShot)
 --dump <type>       - save objects to files
@@ -20,12 +20,12 @@ Where options are:
 -h                  - help
 -v                  - version
 
-See esz7.cfg to set up the working configuration.
+See atlas.cfg to set up the working configuration.
 
 Examples:
 
 ```
-$ ./esz7
+$ ./bbi2-atlas
 ```
 
 #### Operational Ports
@@ -45,29 +45,7 @@ Ports for interfacing with APS ADS (decoder) and SureShot:
 * 7110 - Depth Tracker commands
 * 8210 - data
 
-## 3. Unfinished Features (Current Limitations)
-
-SureShot menu items supported by esz7:
-
-#### MWD - MWD Selection
-
-* ADS	- works correctly
-* SUI 1 - not supported
-* SIU 2 - connection is handled, but no data is transmitted (the data format is currently unknown)
-* WITS  - connection is handled, but transmitted data is ignored (requires further investigation)
-
-#### Depth - Depth Selection
-
-* APS SIU2 - works correctly
-* WITS from APS SIU2 - the operational logic is currently unclear
-
-#### WITS
-
-* The operational logic is unclear. It receives data and displays it in the "SHOW WITS" window,
-but the parsing logic remains inactive; no responses are observed.
-
-
-## 4. Build Options
+## 3. Build Options
 
 The project is developed in the CLion environment.
 
@@ -105,13 +83,13 @@ Note: The build procedure is also described in the **HowToBuild.txt** file for b
 
 1. Preparing the build
 
-`cd /.../esz7/`
+`cd /.../bbi2-atlas/`
 `cmake.exe -S .` -B build`
 
 2. Building the project
 
 ```
-cmake.exe --build debug -v --target esz7 -j4
+cmake.exe --build debug -v --target bbi2-atlas
 ```
 
 3. Cleaning the project
@@ -146,5 +124,5 @@ or
 ## 6. Location of the compiled program
 
 ```
-$ ls -l build\esz7\*
+$ ls -l build\bbi2-atlas\*
 ```

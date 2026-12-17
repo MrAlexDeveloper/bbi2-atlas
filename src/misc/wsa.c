@@ -16,7 +16,6 @@
 #include <winsock.h>
 #endif
 
-#include "defines.h"
 #include "wsa.h"
 
 #ifdef __cplusplus
@@ -38,10 +37,10 @@ bool wsa_startup()
 #endif
         printf("%s \n", socket_strerror(err));
         printf("WSAStartup failed with error: %d \n", ret);
-        return FAIL;
+        return false;
     }
 #endif
-    return OK;
+    return true;
 }
 
 //---------------------------------------------------------

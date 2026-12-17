@@ -9,7 +9,6 @@
 #define ATLAS__H_
 
 #include <stdbool.h>
-#include <time.h>
 
 #include "atlas_t.h"
 
@@ -17,5 +16,6 @@ atlas_t *atlas();
 bool atlas_run();
 void atlas_stop();
 void atlas_data_send();
-void atlas_write_telemetry();
+void write_telemetry();
+void close_telemetry();
 #endif //ATLAS__H_

@@ -22,16 +22,8 @@
 #endif
 
 #include "dbg.h"
-#include "defines.h"
 #include "cmd_pkt.h"
 #include "log.h"
-
-enum {
-    PKT_HDR_SIZE = 64
-};
-
-//---------------------------------------------------------
-static_assert(sizeof(cmd_pkt_hdr_t) == PKT_HDR_SIZE, "Wrong packet header size. "__FILE__":26");
 
 //---------------------------------------------------------
 /**
@@ -73,7 +65,7 @@ void cmd_pkt_hton(cmd_pkt_t *packet)
 }
 
 //---------------------------------------------------------
-cmd_pkt_t *cmd_pkt_create(pckt_cmd_t cmd, const char *data, size_t datalen)
+cmd_pkt_t *cmd_pkt_create(const pckt_cmd_t cmd, const char *data, size_t datalen)
 {
     bool ok = true;
     if (datalen > MAX_PCKT_SIZE) {
@@ -85,16 +77,14 @@ cmd_pkt_t *cmd_pkt_create(pckt_cmd_t cmd, const char *data, size_t datalen)
     size_t packetsize = sizeof(cmd_pkt_t) + datalen;
     cmd_pkt_t *pckt = (cmd_pkt_t *) calloc(1, packetsize);
     pckt->cmd = cmd;
-    pckt->header = (cmd_pkt_hdr_t) {
-            .sign        = {},
-            .ver         = PKT_VER,
-            .hdr_size    = (uint32_t) sizeof(cmd_pkt_hdr_t),
-            .data_len    = datalen,
-            .pckt_size   = packetsize,
-            .errcode     = (ok ? PKT_OK : PKT_WRONG),
-            .reserv      = {},
-            .mark        = '@',
-            .zero        = 0,
+    pckt->header = (cmd_pkt_hdr_t){
+            .ver = PKT_VER,
+            .hdr_size = sizeof(cmd_pkt_hdr_t),
+            .data_len = datalen,
+            .pckt_size = packetsize,
+            .errcode = (ok ? PKT_OK : PKT_WRONG),
+            .mark = '@',
+            .zero = 0,
     };
     memcpy(&pckt->header.sign, PKT_SIGN, sizeof(PKT_SIGN));
 
@@ -108,21 +98,21 @@ cmd_pkt_t *cmd_pkt_create(pckt_cmd_t cmd, const char *data, size_t datalen)
         memcpy(data_ptr, data, datalen);
     }
 
-    DBGF(4, "hdr_t: %d, stuff: %d, data: %d - total size of packet: %d (%d)",
-         (int) sizeof(cmd_pkt_hdr_t),
-         (int) (sizeof(cmd_pkt_t) - sizeof(cmd_pkt_hdr_t)),
-         pckt->header.data_len,
-         (int) (sizeof(cmd_pkt_t) + pckt->header.data_len),
-         pckt->header.pckt_size);
+    DBG_TRACE("hdr_t: %d, stuff: %d, data: %d - total size of packet: %d (%d)\n",
+              (int) sizeof(cmd_pkt_hdr_t),
+              (int) (sizeof(cmd_pkt_t) - sizeof(cmd_pkt_hdr_t)),
+              pckt->header.data_len,
+              (int) (sizeof(cmd_pkt_t) + pckt->header.data_len),
+              pckt->header.pckt_size);
     return pckt;
 }
 
 //---------------------------------------------------------
-cmd_pkt_t *cmd_pkt_make_cmd(pckt_cmd_t cmd, const char *data, size_t datalen)
+cmd_pkt_t *cmd_pkt_make_cmd(const pckt_cmd_t cmd, const char *data, size_t datalen)
 {
-    DBG(4);
+    DBG_VERBOSE("+\n");
     cmd_pkt_t *packet = cmd_pkt_create(cmd, data, datalen);
-    DBGF(4, "cmd: %u (%s)", packet->cmd, cmd_pkt_cmd_string(packet->cmd));
+    DBG_TRACE("cmd: %u (%s)\n", packet->cmd, cmd_pkt_cmd_string(packet->cmd));
     return packet;
 }
 
@@ -152,9 +142,9 @@ bool cmd_pkt_check(const char *bytes, size_t byteslen, char *errormsg, size_t er
         if (errormsg && errmsgsize > 0) {
             strncpy(errormsg, buf, errmsgsize - 1);
         }
-        LOG(ERROR, "%s", buf);
-        DBGF(0, "%s", buf);
-        return FAIL;
+        LOG(ERROR, "%s\n", buf);
+        DBG_ERROR("%s\n", buf);
+        return false;
     }
 
     cmd_pkt_t *packet = (cmd_pkt_t *) bytes;
@@ -168,9 +158,9 @@ bool cmd_pkt_check(const char *bytes, size_t byteslen, char *errormsg, size_t er
         if (errormsg && errmsgsize > 0) {
             strncpy(errormsg, buf, errmsgsize - 1);
         }
-        LOG(ERROR, "%s", buf);
-        DBGF(0, "%s", buf);
-        return FAIL;
+        LOG(ERROR, "%s\n", buf);
+        DBG_ERROR("%s\n", buf);
+        return false;
     }
 
     size_t pkt_size = packet->header.pckt_size;
@@ -182,9 +172,9 @@ bool cmd_pkt_check(const char *bytes, size_t byteslen, char *errormsg, size_t er
         if (errormsg && errmsgsize > 0) {
             strncpy(errormsg, buf, errmsgsize - 1);
         }
-        LOG(ERROR, "%s", buf);
-        DBGF(0, "%s", buf);
-        return FAIL;
+        LOG(ERROR, "%s\n", buf);
+        DBG_ERROR("%s\n", buf);
+        return false;
     }
 
     if (pkt_size < (int) sizeof(cmd_pkt_hdr_t)) {
@@ -195,9 +185,9 @@ bool cmd_pkt_check(const char *bytes, size_t byteslen, char *errormsg, size_t er
         if (errormsg && errmsgsize > 0) {
             strncpy(errormsg, buf, errmsgsize - 1);
         }
-        LOG(ERROR, "%s", buf);
-        DBGF(0, "%s", buf);
-        return FAIL;
+        LOG(ERROR, "%s\n", buf);
+        DBG_ERROR("%s\n", buf);
+        return false;
     }
 
     size_t datalen;
@@ -210,9 +200,9 @@ bool cmd_pkt_check(const char *bytes, size_t byteslen, char *errormsg, size_t er
         if (errormsg && errmsgsize > 0) {
             strncpy(errormsg, buf, errmsgsize - 1);
         }
-        LOG(ERROR, "%s", buf);
-        DBGF(0, "%s", buf);
-        return FAIL;
+        LOG(ERROR, "%s\n", buf);
+        DBG_ERROR("%s\n", buf);
+        return false;
     }
 
     if (data) {
@@ -222,25 +212,25 @@ bool cmd_pkt_check(const char *bytes, size_t byteslen, char *errormsg, size_t er
             if (errormsg && errmsgsize > 0) {
                 strncpy(errormsg, buf, errmsgsize - 1);
             }
-            DBGF(3, "%s", buf);
-            return FAIL;
+            DBG_DEBUG("%s\n", buf);
+            return false;
         }
     }
 
-    DBGF(4, "OK (header: %d, bytes: %d, total size: %d)",
-         (int) sizeof(cmd_pkt_hdr_t), datalen, pkt_size);
-    return OK;
+    DBG_TRACE("OK (header: %d, bytes: %d, total size: %d)\n",
+              (int) sizeof(cmd_pkt_hdr_t), datalen, pkt_size);
+    return true;
 }
 
 //---------------------------------------------------------
-inline void *cmd_pkt_ptr(const cmd_pkt_t *packet)
+void *cmd_pkt_ptr(const cmd_pkt_t *packet)
 {
     assert(packet != NULL);
     return (char *) packet;
 }
 
 //---------------------------------------------------------
-inline const cmd_pkt_hdr_t *cmd_pkt_header(const cmd_pkt_t *packet)
+const cmd_pkt_hdr_t *cmd_pkt_header(const cmd_pkt_t *packet)
 {
     assert(packet != NULL);
     return (cmd_pkt_hdr_t *) packet;
@@ -255,29 +245,28 @@ void cmd_pkt_dbg_print(const cmd_pkt_t *packet)
     size_t pktsize = packet->header.pckt_size;
     const char *pkt = cmd_pkt_ptr(packet);
     if (!pkt) {
-        DBG(debug_level, "just no pkt");
+        DBG_VERBOSE("just no pkt\n");
         return;
     }
 
     data_hexdump((char *) packet, pktsize);
 
     const cmd_pkt_hdr_t *hdr = cmd_pkt_header(packet);
-    DBGF(debug_level, "sign:     0x%X%X%X%X %c%c%c%c",
-         hdr->sign[0], hdr->sign[1], hdr->sign[2], hdr->sign[3],
-         hdr->sign[0], hdr->sign[1], hdr->sign[2], hdr->sign[3]);
-    DBGF(debug_level, "ver:      0x%02X", hdr->ver);
-    DBGF(debug_level, "hdr size: %d", ntohl(hdr->hdr_size));
-    DBGF(debug_level, "data len: %d", ntohl(hdr->data_len));
-    DBGF(debug_level, "pkt_size: %d", ntohl(hdr->pckt_size));
-    DBGF(debug_level, "error:    %d", hdr->errcode);
-    DBGF(debug_level, "mark:     %c", hdr->mark);
-    DBGF(debug_level, "cmd:      %u (%s)", packet->cmd, cmd_pkt_cmd_string(packet->cmd));
-    DBGF(debug_level, "value:    0x%016llX", packet->value);
+    DBG_VERBOSE("sign:     0x%X%X%X%X %c%c%c%c\n", hdr->sign[0], hdr->sign[1], hdr->sign[2], hdr->sign[3], hdr->sign[0],
+                hdr->sign[1], hdr->sign[2], hdr->sign[3]);
+    DBG_VERBOSE("ver:      0x%02X\n", hdr->ver);
+    DBG_VERBOSE("hdr size: %d\n", ntohl(hdr->hdr_size));
+    DBG_VERBOSE("data len: %d\n", ntohl(hdr->data_len));
+    DBG_VERBOSE("pkt_size: %d\n", ntohl(hdr->pckt_size));
+    DBG_VERBOSE("error:    %d\n", hdr->errcode);
+    DBG_VERBOSE("mark:     %c\n", hdr->mark);
+    DBG_VERBOSE("cmd:      %u (%s)\n", packet->cmd, cmd_pkt_cmd_string(packet->cmd));
+    DBG_VERBOSE("value:    0x%016llX\n", packet->value);
 
     uint32_t datalen;
     const char *data = cmd_pkt_data(packet, &datalen);
     if (datalen > 0) {
-        DBGF(debug_level, "data %d bytes: ", datalen);
+        DBG_VERBOSE("data %d bytes: \n", datalen);
         for (uint32_t i = 0; i < datalen; i++) {
             char ch = data[i];
             printf("%c", (isascii(ch) ? ch : '.'));
@@ -340,11 +329,11 @@ void data_hexdump(const char *data, size_t datalen)
     }
 
     if (!data) {
-        DBGF(debug_level, "[%d] data: 0x%08x. skip", debug_level, (uintptr_t) data);
+        DBG_VERBOSE("[%d] data: 0x%08x. skip", debug_level, (uintptr_t) data);
         return;
     }
 
-    DBGF(debug_level, "%d bytes:", datalen);
+    DBG_VERBOSE("%d bytes:", datalen);
     printf("0   : ");
     for (size_t i = 0; i < datalen; i++) {
         if (i > 0 && (i % 16) == 0) {

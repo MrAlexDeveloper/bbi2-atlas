@@ -20,16 +20,16 @@ bool hwclock()
     // 1. Открываем интерфейс внешнего RTC, созданный ядром
     int fd = open("/dev/rtc", O_WRONLY);
     if (fd == -1) {
-        LOG(ERROR, "/dev/rtc not found");
-        DBG(0, "ERROR: /dev/rtc not found");
+        LOG(ERROR, "/dev/rtc not found\n");
+        DBG_ERROR("ERROR: /dev/rtc not found\n");
         return false;
     }
 
     // 2. Получаем текущее системное время
     time_t now = time(NULL);
     if (now == (time_t) -1) {
-        LOG(ERROR, "can't get system time");
-        DBG(0, "ERROR: can't get system time");
+        LOG(ERROR, "can't get system time\n");
+        DBG_ERROR("ERROR: can't get system time\n");
         close(fd);
         return false;
     }
@@ -55,8 +55,8 @@ bool hwclock()
 
     // 4. Запись времени во внешний RTC по шине (I2C/SPI) через ioctl
     if (ioctl(fd, RTC_SET_TIME, &rtc_tm) == -1) {
-        LOG(ERROR, "can't write time to external RTC");
-        DBG(0, "ERROR: can't write time to external RTC");
+        LOG(ERROR, "can't write time to external RTC\n");
+        DBG_ERROR("ERROR: can't write time to external RTC\n");
         close(fd);
         return false;
     }

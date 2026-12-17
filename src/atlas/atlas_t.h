@@ -18,12 +18,15 @@ typedef struct atlas_t
     host_t host[3];
     size_t host_total;
 
-    const int npnts500;     // 500
+    const uint16_t npnts; // 500
     atlas_packet_t packet;
 
     uint32_t samplenum;
     uint32_t timerange;
-    int fd_stat;            // статистика по данных
+    char *telemetry_fname;
+    int telemetry_fd; // статистика по данных
+    char *telemetry_target_path;
+    char *telemetry_tmp_path;
     uint32_t send_ok;
     uint32_t send_error;
 } atlas_t;

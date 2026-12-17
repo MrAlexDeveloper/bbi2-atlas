@@ -1,15 +1,15 @@
 @echo on
 @call :GET_CURRENT_DATE
 
-:: -----------------------------------------------
-@SET PRJNAME=bbi2-esz7
-@SET BACKUPDIR=..\%PRJNAME%-backups
-@SET BACKUPNAME=%PRJNAME%-%DT%
-
 @for /f "tokens=3" %%A in ('findstr /C:"#define VER_NUM " "src\ver.h"') do @(
     @SET VERSION=%%~A
 )
 @echo VER:  %VERSION%
+
+:: -----------------------------------------------
+@SET PRJNAME=bbi2-atlas
+@SET BACKUPDIR=..\%PRJNAME%-backups
+@SET BACKUPNAME=%PRJNAME%-%VERSION%-%DT%
 
 :: -----------------------------------------------
 
@@ -29,6 +29,8 @@ xcopy /S /Y /V /H /Q * %tmpdir%\*
 @rd /s /q %tmpdir%\build-Debug 2>NUL
 @rd /s /q %tmpdir%\dist-Debug 2>NUL
 @rd /s /q %tmpdir%\dist-Release 2>NUL
+@rd /s /q %tmpdir%\cmake-build-Release 2>NUL
+@rd /s /q %tmpdir%\cmake-build-debug 2>NUL
 
 :: -----------------------------------------------
 

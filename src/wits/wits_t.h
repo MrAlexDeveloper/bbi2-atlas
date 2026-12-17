@@ -1,21 +1,25 @@
-/**
+﻿/**
   \file   wits_t.h
-  \author Aleksey Lekhtin
-  \date   2026/08/25
-  \brief  Структуры данных WITS для работы с Atlas
+  \brief  Структуры данных WITS для работы в режиме epoll
 */
 
-#ifndef HEARTBEAT_WITS_T_H
-#define HEARTBEAT_WITS_T_H
+#ifndef WITS_T_H
+#define WITS_T_H
 
-#include "core_t.h"
-#include "main.h"
-
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <time.h>
 
-typedef enum WITS_REC_ITEM : uint8_t {
-    WITS_REC_NONE = 0,
-    WITS_WELL_ID = 1,
+#include "epoll_t.h"
+
+#define WITS_MAX_CLIENTS 16
+#define WITS_TX_BUF_SIZE 2048
+
+typedef enum WITS_REC_ITEM
+{
+    WITS_REC_NONE = (uint8_t)0,
+    WITS_WELL_ID  = 1,
     WITS_REC_TYPE,
     WITS_REC_PS1,
     WITS_REC_PS2,
@@ -41,16 +45,33 @@ typedef struct wits_cfg_rec_t
 typedef struct wits_config_t
 {
     char fname[512];
-    const char host[64];
+    char host[64];
     uint16_t port;
     int nrecs;
     wits_cfg_rec_t recs[32];
 } wits_config_t;
 
+typedef struct wits_client_t
+{
+    epoll_source_t epol;
+    int fd;
+    int epoll_fd;
+    struct wits_client_t *next;
+    struct wits_client_t *prev;
+
+    char tx_buf[WITS_TX_BUF_SIZE];
+    size_t tx_len;
+    size_t tx_beg;
+} wits_client_t;
+
 typedef struct wits_t
 {
-    socket_t sock;
-    pthread_mutex_t mutex;
+    epoll_source_t epol;
+    int listen_fd;
+    int epoll_fd;
+
+    wits_client_t *clients;
+    int total_clients;
 
     wits_config_t config;
     wits_packet_t packet;
@@ -65,4 +86,4 @@ typedef struct wits_t
     uint32_t send_error;
 } wits_t;
 
-#endif // HEARTBEAT_WITS_T_H
+#endif // WITS_T_H

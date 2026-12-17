@@ -76,13 +76,13 @@ static void make_data_header()
 {
     atlas_packet_t *pkt = &atlas()->packet;
     memset(&pkt->data_header, 0, sizeof(data_hdr_t));
-    pkt->data_header.data_size = atlas()->npnts500 * sizeof(uint32_t);
+    pkt->data_header.data_size = atlas()->npnts * sizeof(uint32_t);
 }
 
 /*-------------------------------------------------------*/
 void atlas_packet_free()
 {
-    DBG(8);
+    DBG_VERBOSE2("+\n");
     if (atlas()->packet.rtp.ext_data) {
         free(atlas()->packet.rtp.ext_data);
     }
@@ -108,8 +108,8 @@ void atlas_packet_init()
     if (cfg()->atlas_proto_ver == 2) {
         total_channels = 4; // плюс запасной 4-ый канал
     }
-    DBGF(1, "protocol version: %d", cfg()->atlas_proto_ver);
-    DBGF(1, "channels: %d", total_channels);
+    DBG_DEBUG("protocol version: %d\n", cfg()->atlas_proto_ver);
+    DBG_DEBUG("channels: %d\n", total_channels);
     atlas()->packet.nbytes += (int) (atlas()->packet.data_header.data_size * total_channels);
 
     if (atlas()->packet.bytes) {
@@ -117,8 +117,8 @@ void atlas_packet_init()
     }
     atlas()->packet.bytes = malloc(atlas()->packet.nbytes);
     if (!atlas()->packet.bytes) {
-        LOG(FATAL, "can't allocate memory (%u bytes)", atlas()->packet.nbytes);
-        DBGF(0, "\nOu Shit! ERROR: can't allocate memory (%u bytes)\n\n", atlas()->packet.nbytes);
+        LOG(FATAL, "can't allocate memory (%u bytes)\n", atlas()->packet.nbytes);
+        DBG_ERROR("\nOu Shit! ERROR: can't allocate memory (%u bytes)\n\n", atlas()->packet.nbytes);
         exit(0);
     }
 
@@ -128,164 +128,16 @@ void atlas_packet_init()
 }
 
 /*-------------------------------------------------------*/
-inline static void atlas_set_packet_attrb(uint32_t seq, uint32_t timerange)
+static void atlas_set_packet_attrb(uint32_t seq, uint32_t timerange)
 {
     atlas_packet_t *pkt = &atlas()->packet;
     pkt->rtp.fixed_part.seqnum = seq;
     pkt->rtp.fixed_part.timerange = timerange;
 }
 
-/*-------------------------------------------------------*/
-void atlas_make_binary_packet()
+//---------------------------------------------------------
+static void atlas_dbg_print_binary_packet(const char *bytes, const int nbytes)
 {
-    atlas_packet_t *pkt = &atlas()->packet;
-    char *p = atlas()->packet.bytes;
-
-    // fill RTP space
-    *(uint16_t *) p = htons(pkt->rtp.fixed_part.bits);
-    p += sizeof(uint16_t);
-
-    *(uint16_t *) p = htons(pkt->rtp.fixed_part.seqnum);
-    p += sizeof(uint16_t);
-
-    *(uint32_t *) p = htonl(pkt->rtp.fixed_part.timerange);
-    p += sizeof(uint32_t);
-
-    *(uint32_t *) p = htonl(pkt->rtp.fixed_part.SSRC);
-    p += sizeof(uint32_t);
-
-    for (int i = 0; i < pkt->rtp.CSRC_count && i < 15; ++i) {
-        *(uint32_t *) p = htonl(pkt->rtp.CSRC[i]);
-        p += sizeof(uint32_t);
-    }
-
-    if (pkt->rtp.ext_header.total_recs) {
-        *(uint16_t *) p = htons(pkt->rtp.ext_header.implementation);
-        p += sizeof(uint16_t);
-        *(uint16_t *) p = htons(pkt->rtp.ext_header.total_recs);
-        p += sizeof(uint16_t);
-        for (int i = 0; i < pkt->rtp.ext_header.total_recs; ++i) {
-            *(uint32_t *) p = htonl(pkt->rtp.ext_data[i]);
-            p += sizeof(uint32_t);
-        }
-    }
-
-    p = atlas()->packet.bytes + pkt->rtp_size;
-
-    // fill payload space
-    uint32_t proto_ver = cfg()->atlas_proto_ver;
-    pkt->data_header.misc.bits.proto_ver |= (proto_ver & 0x03u);
-
-    pkt->data_header.encoder1 = core()->data.encoder1;
-    pkt->data_header.encoder2 = core()->data.encoder2;
-
-    *(data_hdr_t *) p = pkt->data_header;
-    p += sizeof(data_hdr_t);
-
-    // pressure #1
-    int index = 0;
-    if (cfg()->swap_channels12) {
-        index = 1;
-    }
-    for (int i = 0; i < atlas()->npnts500; i++) {
-        *(int32_t *) p = core()->data.values[index].R[i];
-        p += sizeof(int32_t);
-    }
-
-    // pressure #2
-    index = 1;
-    if (cfg()->swap_channels12) {
-        index = 0;
-    }
-    if (proto_ver == 1 || proto_ver == 2) {
-        for (int i = 0; i < atlas()->npnts500; i++) {
-            *(int32_t *) p = core()->data.values[index].R[i];
-            p += sizeof(int32_t);
-        }
-        ++index;
-    }
-
-    index = 2;
-    if (proto_ver == 2) {
-        for (int i = 0; i < atlas()->npnts500; i++) {
-            *(int32_t *) p = core()->data.values[index].R[i];
-            p += sizeof(int32_t);
-        }
-        ++index;
-    }
-
-    // hookload (always last in packet)
-    for (int i = 0; i < atlas()->npnts500; i++) {
-        *(int32_t *) p = core()->data.values[index].R[i];
-        p += sizeof(int32_t);
-    }
-
-    atlas()->samplenum++;
-    atlas()->timerange = cfg()->atlas_timeshift;
-    atlas_set_packet_attrb(atlas()->samplenum, atlas()->timerange);
-
-    DBGF(3, "protocol: %u (0x%02X), dpt delay: %d, swap channels12: %u, timerange: %u (0x%X)",
-         pkt->data_header.misc.bits.proto_ver,
-         pkt->data_header.misc.dword,
-         cfg()->dpt_delay,
-         cfg()->swap_channels12,
-         pkt->rtp.fixed_part.timerange,
-         pkt->rtp.fixed_part.timerange);
-
-    atlas_dbg_print_binary_packet(atlas()->packet.bytes, atlas()->packet.nbytes);
-}
-
-/*-------------------------------------------------------*/
-bool atlas_dbg_parse_binary_packet(atlas_packet_t *packet, const char *bytes, int nbytes)
-{
-    if (!packet || !bytes || nbytes == 0) {
-        return FAIL;
-    }
-    const char *p = bytes;
-    packet->rtp.fixed_part.bits = ntohs(*(uint16_t *) p);
-    p += sizeof(uint16_t);
-
-    packet->rtp.fixed_part.seqnum = ntohs(*(uint16_t *) p);
-    p += sizeof(uint16_t);
-
-    packet->rtp.fixed_part.timerange = ntohl(*(uint32_t *) p);
-    p += sizeof(uint32_t);
-
-    packet->rtp.fixed_part.SSRC = ntohl(*(uint32_t *) p);
-    p += sizeof(uint32_t);
-
-    packet->rtp.CSRC_count = (packet->rtp.fixed_part.bits >> 8) & 0x0F;
-    for (int i = 0; i < packet->rtp.CSRC_count && i < 15; i++) {
-        packet->rtp.CSRC[i] = ntohl(*(uint32_t *) p);
-        p += sizeof(uint32_t);
-    }
-
-    const int ext = (packet->rtp.fixed_part.bits >> 12) & 0x01;
-    if (ext) {
-        packet->rtp.ext_header.implementation = ntohs(*(uint16_t *) p);
-        p += sizeof(uint16_t);
-        packet->rtp.ext_header.total_recs = ntohs(*(uint16_t *) p);
-        p += sizeof(uint16_t);
-        packet->rtp.ext_data = (uint32_t *) malloc(packet->rtp.ext_header.total_recs * sizeof(uint32_t));
-        for (int i = 0; i < packet->rtp.ext_header.total_recs; i++) {
-            *(packet->rtp.ext_data + i) = ntohl(*(uint32_t *) p);
-            p += sizeof(uint32_t);
-        }
-    }
-
-    packet->rtp_size = p - bytes;
-    packet->data_header = *(data_hdr_t *) p;
-    //p += sizeof(data_hdr_t);
-    return OK;
-}
-
-/*-------------------------------------------------------*/
-void atlas_dbg_print_binary_packet(const char *bytes, const int nbytes)
-{
-    if (debug_level < 6) {
-        return;
-    }
-
     if (!bytes || nbytes == 0) {
         return;
     }
@@ -363,12 +215,12 @@ void atlas_dbg_print_binary_packet(const char *bytes, const int nbytes)
     ln = (int) strlen(buf);
 
     snprintf(buf + ln, sizeof(buf) - strlen(buf), "Total: %d", atlas()->packet.nbytes); // 4048
-    DBGF(5, "\n%s", buf);
+    DBG_VERBOSE("\n%s", buf);
 
     if (debug_level < 6) {
         return;
     }
-    DBG(6, "hexdump: ");
+    DBG_VERBOSE("hexdump: \n");
     for (int i = 0; i < atlas()->packet.nbytes;) {
         printf("%-4d : ", i);
         buf[0] = 0;
@@ -402,4 +254,150 @@ void atlas_dbg_print_binary_packet(const char *bytes, const int nbytes)
     printf("Encoder-1:          %-5d\n", core()->data.encoder1);
     printf("Encoder-2:          %-5d\n", core()->data.encoder2);
     printf("HookloadA2D (ch:2): %-5d / %5d\n\n", core()->data.HKLD24bit, core()->data.HKLD16bit);
+}
+
+/*-------------------------------------------------------*/
+void atlas_make_binary_packet()
+{
+    atlas_packet_t *pkt = &atlas()->packet;
+    char *p = atlas()->packet.bytes;
+
+    // fill RTP space
+    *(uint16_t *) p = htons(pkt->rtp.fixed_part.bits);
+    p += sizeof(uint16_t);
+
+    *(uint16_t *) p = htons(pkt->rtp.fixed_part.seqnum);
+    p += sizeof(uint16_t);
+
+    *(uint32_t *) p = htonl(pkt->rtp.fixed_part.timerange);
+    p += sizeof(uint32_t);
+
+    *(uint32_t *) p = htonl(pkt->rtp.fixed_part.SSRC);
+    p += sizeof(uint32_t);
+
+    for (int i = 0; i < pkt->rtp.CSRC_count && i < 15; ++i) {
+        *(uint32_t *) p = htonl(pkt->rtp.CSRC[i]);
+        p += sizeof(uint32_t);
+    }
+
+    if (pkt->rtp.ext_header.total_recs) {
+        *(uint16_t *) p = htons(pkt->rtp.ext_header.implementation);
+        p += sizeof(uint16_t);
+        *(uint16_t *) p = htons(pkt->rtp.ext_header.total_recs);
+        p += sizeof(uint16_t);
+        for (int i = 0; i < pkt->rtp.ext_header.total_recs; ++i) {
+            *(uint32_t *) p = htonl(pkt->rtp.ext_data[i]);
+            p += sizeof(uint32_t);
+        }
+    }
+
+    p = atlas()->packet.bytes + pkt->rtp_size;
+
+    // fill payload space
+    uint32_t proto_ver = cfg()->atlas_proto_ver;
+    pkt->data_header.misc.bits.proto_ver |= (proto_ver & 0x03u);
+
+    pkt->data_header.encoder1 = core()->data.encoder1;
+    pkt->data_header.encoder2 = core()->data.encoder2;
+
+    *(data_hdr_t *) p = pkt->data_header;
+    p += sizeof(data_hdr_t);
+
+    // pressure #1
+    int index = 0;
+    if (cfg()->swap_channels12) {
+        index = 1;
+    }
+    for (int i = 0; i < atlas()->npnts; i++) {
+        *(int32_t *) p = core()->data.values[index].R[i];
+        p += sizeof(int32_t);
+    }
+
+    // pressure #2
+    index = 1;
+    if (cfg()->swap_channels12) {
+        index = 0;
+    }
+    if (proto_ver == 1 || proto_ver == 2) {
+        for (int i = 0; i < atlas()->npnts; i++) {
+            *(int32_t *) p = core()->data.values[index].R[i];
+            p += sizeof(int32_t);
+        }
+        ///// ++index;
+    }
+
+    index = 2;
+    if (proto_ver == 2) {
+        for (int i = 0; i < atlas()->npnts; i++) {
+            *(int32_t *) p = core()->data.values[index].R[i];
+            p += sizeof(int32_t);
+        }
+        ++index;
+    }
+
+    // hookload (always last in packet)
+    for (int i = 0; i < atlas()->npnts; i++) {
+        *(int32_t *) p = core()->data.values[index].R[i];
+        p += sizeof(int32_t);
+    }
+
+    atlas()->samplenum++;
+    atlas()->timerange = cfg()->atlas_timeshift;
+    atlas_set_packet_attrb(atlas()->samplenum, atlas()->timerange);
+
+    DBG_TRACE("protocol: %u (0x%02X), dpt delay: %d, swap channels12: %d, timerange: %u (0x%X)\n",
+         pkt->data_header.misc.bits.proto_ver,
+         pkt->data_header.misc.dword,
+         cfg()->dpt_delay,
+         (int)cfg()->swap_channels12,
+         pkt->rtp.fixed_part.timerange,
+         pkt->rtp.fixed_part.timerange);
+
+    if (debug_level >= TRACE_LEVEL_VERBOSE) {
+        atlas_dbg_print_binary_packet(atlas()->packet.bytes, atlas()->packet.nbytes);
+    }
+}
+
+/*-------------------------------------------------------*/
+bool atlas_dbg_parse_binary_packet(atlas_packet_t *packet, const char *bytes, int nbytes)
+{
+    if (!packet || !bytes || nbytes == 0) {
+        return false;
+    }
+    const char *p = bytes;
+    packet->rtp.fixed_part.bits = ntohs(*(uint16_t *) p);
+    p += sizeof(uint16_t);
+
+    packet->rtp.fixed_part.seqnum = ntohs(*(uint16_t *) p);
+    p += sizeof(uint16_t);
+
+    packet->rtp.fixed_part.timerange = ntohl(*(uint32_t *) p);
+    p += sizeof(uint32_t);
+
+    packet->rtp.fixed_part.SSRC = ntohl(*(uint32_t *) p);
+    p += sizeof(uint32_t);
+
+    packet->rtp.CSRC_count = (packet->rtp.fixed_part.bits >> 8) & 0x0F;
+    for (int i = 0; i < packet->rtp.CSRC_count && i < 15; i++) {
+        packet->rtp.CSRC[i] = ntohl(*(uint32_t *) p);
+        p += sizeof(uint32_t);
+    }
+
+    const int ext = (packet->rtp.fixed_part.bits >> 12) & 0x01;
+    if (ext) {
+        packet->rtp.ext_header.implementation = ntohs(*(uint16_t *) p);
+        p += sizeof(uint16_t);
+        packet->rtp.ext_header.total_recs = ntohs(*(uint16_t *) p);
+        p += sizeof(uint16_t);
+        packet->rtp.ext_data = (uint32_t *) malloc(packet->rtp.ext_header.total_recs * sizeof(uint32_t));
+        for (int i = 0; i < packet->rtp.ext_header.total_recs; i++) {
+            *(packet->rtp.ext_data + i) = ntohl(*(uint32_t *) p);
+            p += sizeof(uint32_t);
+        }
+    }
+
+    packet->rtp_size = p - bytes;
+    packet->data_header = *(data_hdr_t *) p;
+    //p += sizeof(data_hdr_t);
+    return true;
 }

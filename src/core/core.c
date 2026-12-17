@@ -1,499 +1,281 @@
-/**
+﻿/**
   \file   core.c
-  \author Aleksey Lekhtin
-  \date   04.05.2024
-  \brief  The ESZ7 job
- */
+  \brief  Processing ADC and encoder events (epoll)
+*/
 
 #include <errno.h>
-#include <fcntl.h>
 #include <string.h>
 #include <sys/epoll.h>
 
-#include "ads.h"
+#include "adc_epoll.h"
 #include "atlas.h"
 #include "cfg.h"
-#include "dbg.h"
-#include "dtr.h"
-#include "epl.h"
 #include "core.h"
-#include "adc.h"
-#include "enc.h"
-#include "sram.h"
-#include "siu.h"
-#include "thr.h"
-#include "utils.h"
-#include "aps_wits.h"
+#include "dbg.h"
+#include "epoll_t.h"
+#include "esz7.h"
+#include "esz7_dev.h"
+#include "esz7_dev_enc.h"
 #include "log.h"
+#include "sram.h"
 #include "wits.h"
 
-static core_t m_core = {0};
+static core_t m_core = {
+    .initialized = false,
+    .npnts       = MAX_NPNTS,
+    .cur_bundle  = -1,
+    .data.max_npnts = MAX_NPNTS,
+};
 
 //---------------------------------------------------------
-inline core_t *core()
+core_t *core(void)
 {
     return &m_core;
 }
 
 //---------------------------------------------------------
-void core__wakeup()
+static void bram_read_u64(uint64_t *restrict dst, const volatile uint64_t *restrict src, const size_t count)
 {
-    DBGF(8, "job online: ads: %u, siu: %u, dtr: %u, wits: %u",
-         ads()->data.online,
-         siu()->data.online,
-         dtr()->data.online,
-         aps_wits()->online);
+    const volatile uint32_t *restrict s32 = (const volatile uint32_t *)src;
+    uint32_t *restrict d32 = (uint32_t *)dst;
 
-    if (!ads()->data.online && !siu()->data.online && !dtr()->data.online && !aps_wits()->online) {
-        DBG(4, "core going to be sleep");
-        thr_asleep(m_core.thr);
+    for (size_t i = 0; i < count; i++) {
+        d32[2 * i]     = s32[2 * i];
+        d32[2 * i + 1] = s32[2 * i + 1];
+    }
+}
+
+//---------------------------------------------------------
+static int32_t decode_adc_word(const uint64_t v, const int32_t last_valid)
+{
+    if (((uint32_t)v & 0x00FFFFFFU) != 0x00065512U) {
+        return last_valid;
+    }
+    int32_t val = ((int32_t)__builtin_bswap32((uint32_t)(v >> 32U))) >> 8;
+    if (!cfg()->use_negative && val < 0) {
+        val = 0;
+    }
+    return val;
+}
+
+//---------------------------------------------------------
+static void read_data_from_bram(const int channel, const int bundle_num)
+{
+    const int ch = channel - 1;
+    const uint16_t npnts = m_core.npnts;
+    if (npnts == 0 || npnts > SRAM_MAX_RECS) {
         return;
     }
-    DBG(4, "core waking up...");
-    thr_wakeup(m_core.thr);
-}
 
-//---------------------------------------------------------
-void toggle_points_buffer_ch(int ch)
-{
-    // ch: 0 - 3
-    core()->data.toggle[ch] = !core()->data.toggle[ch];
-    if (core()->data.toggle[ch] == 1) {
-        core()->data.values[ch].W = core()->data.values[ch].pointsA;
-        core()->data.values[ch].R = core()->data.values[ch].pointsB;
-    } else {
-        core()->data.values[ch].W = core()->data.values[ch].pointsB;
-        core()->data.values[ch].R = core()->data.values[ch].pointsA;
-    }
-}
+    uint64_t local_recs[SRAM_MAX_RECS] __attribute__((aligned(8)));
+    const volatile uint64_t *restrict bram_src =
+        (const volatile uint64_t *)sram_mem(channel)->bundle[bundle_num].recs;
 
-//---------------------------------------------------------
-/// @param channel - [1..4]
-static void reset_STAT12(const int channel)
-{
-    // Detect PGA out-of-range operating conditions by polling the STAT12 bit (bit 4 of the STATUS conversion byte or
-    // STATUS0 register). The STAT12 bit is the logical OR of all PGA error flags with the CRC2 error flag. When the
-    // STAT12 bit asserts, poll the STATUS1 and STATUS2 registers (address 11h and 12h) to determine the source of
-    // the STAT12 error. The PGA out-of-range flags latch in the STATUS1 register and remain latched after the
-    // overload condition is removed. Read the STATUS1 register to clear the PGA out-of-range bits (clear-on-read
-    // operation). The PGA overload flags and the CRC2 flag must be reset in order for the STAT12 bit to clear. See
-    // the STATUS1 register for a description of the PGA overload bits.
+    bram_read_u64(local_recs, bram_src, npnts);
 
-    uint8_t value;
-    read_adc_register(channel, RegStatus1, &value);
-    bool ok = read_adc_register(channel, RegStatus2, &value);
-    if (ok) {
-        // STAT12
-        if (value & ~0x10u) {
-            value &= 0x10u;
-            ok = write_adc_register(channel, RegStatus1, value);
-        }
-    }
-    if (ok) {
-        // CRC2
-        if (value & 0x10u) {
-            // The CRC error is latched until cleared by the user. Write 0 to clear the error.
-            value &= ~0x10u;
-            ok = write_adc_register(channel, RegStatus2, value);
-        }
-    }
-}
+    points_t *restrict pnts = &m_core.data.values[ch];
+    int32_t *restrict dst = pnts->points;
+    pnts->R = dst;
 
-//---------------------------------------------------------
-/// @brief Формирование массива данных из SRAM-памяти ESZ7.
-/// @param channel    номер блока sram соответствующий номеру АЦП (канал: 1..4)
-/// @param bundle_num  массив точек измерений
-///
-void get_data_from_sram(const int channel, const int bundle_num)
-{
-    // channel: 1..4
-    const int ch = channel - 1; // channale: 1-4 => ch: 0-3
+    int32_t last_valid = pnts->last_valid;
+    int64_t sum = 0;
 
-    const AdcRec_t *recs = sram_mem(channel)->bundle[bundle_num].recs;
-    toggle_points_buffer_ch(ch);
-
-    int shifts = 0;
-    if (channel == 1) {
-        // только для первого канала
-        const int dt = 1000 / core()->data.max_npnts;
-        shifts = cfg()->dpt_delay / dt;
-        DBGF(3, "channel: %d, dpt_delay: %d, dt: %d, shifts: %d", channel, cfg()->dpt_delay, dt, shifts);
-    }
-
-    int got_error = 0;
-    int there_is_problem = 0;
-    const int npnts = core()->npnts;
-
-    points_t *restrict pnts = &core()->data.values[ch];
-    int32_t *restrict R = pnts->R;
-    int32_t *restrict W = pnts->W;
-
-    if (shifts > 0) {
-        // i < shifts
-        const int num = npnts - shifts;
-        for (int i = 0; i < shifts; i++) {
-            const int off = num + i;
-            R[i] = sram_value(recs, off, &got_error);
-            if (got_error) {
-                there_is_problem = 1;
-                R[i] = 0;
+    // Расчет сдвига для 1-го канала при заданной задержке dpt_delay
+    uint16_t shifts = 0;
+    const bool delay_active = (channel == 1 && cfg()->dpt_delay > 0);
+    if (delay_active) {
+        const uint16_t dt_ms = 1000 / npnts;
+        if (dt_ms > 0) {
+            shifts = (uint16_t)(cfg()->dpt_delay / dt_ms);
+            if (shifts >= npnts) {
+                shifts = npnts - 1;
             }
         }
+    }
 
-        // i >= shifts
-        for (int i = shifts; i < npnts; i++) {
-            const int off = i - shifts;
-            W[i] = sram_value(recs, off, &got_error);
-            if (got_error) {
-                there_is_problem = 1;
-                W[i] = 0;
-            }
+    if (shifts > 0 && pnts->has_prev) {
+        const size_t prev_offset = npnts - shifts;
+        for (size_t i = 0; i < shifts; i++) {
+            dst[i] = pnts->prev[prev_offset + i];
+            sum += dst[i];
+        }
+
+        const size_t curr_len = npnts - shifts;
+        for (size_t i = 0; i < curr_len; i++) {
+            last_valid = decode_adc_word(local_recs[i], last_valid);
+            dst[shifts + i] = last_valid;
+            sum += last_valid;
+        }
+
+        memcpy(pnts->prev, &dst[shifts], curr_len * sizeof(int32_t));
+        for (size_t i = curr_len; i < npnts; i++) {
+            last_valid = decode_adc_word(local_recs[i], last_valid);
+            pnts->prev[i] = last_valid;
         }
     } else {
-        for (int i = 0; i < npnts; i++) {
-            W[i] = sram_value(recs, i, &got_error);
-            if (got_error) {
-                there_is_problem = 1;
-                W[i] = 0;
-            }
+        for (size_t i = 0; i < npnts; i++) {
+            last_valid = decode_adc_word(local_recs[i], last_valid);
+            dst[i] = last_valid;
+            sum += last_valid;
+        }
+        if (delay_active) {
+            memcpy(pnts->prev, dst, npnts * sizeof(int32_t));
         }
     }
 
-    pnts->sum = 0;
-    for (int i = 0; i < npnts; i++) {
-        pnts->sum += pnts->R[i];
-    }
-    pnts->avrg = (int32_t)(pnts->sum / npnts);
-
-    //-------------------------------------------
-    // pulse mode - подключение инклинометра "напрямую"
-    // FYI: special action for investigation...
-    //
-    if (cfg()->mode == MODE_APS && cfg()->pulsethreshold) {
-        int32_t value = 0;
-        for (int i = 0; i < npnts; i++) {
-            value = pnts->W[i];
-            if (value > 0xFFFF) {
-                value = (int32_t) ((double) cfg()->pressure[0].pumps_max / cfg()->pressure[0].scale);
-            } else {
-                value = (int32_t) ((double) cfg()->pressure[0].pumps_min / cfg()->pressure[0].scale);
-            }
-            pnts->W[i] = value;
-        }
-    }
-
-    if (!there_is_problem) {
-        int STAT12 = 0;
-        for (int i = 0; i < core()->npnts; i++) {
-            if (recs[i].bits.AdcStatus.bits.STATUS0 & 0x10u) {
-                STAT12 = 1;
-            }
-        }
-        if (STAT12) {
-            reset_STAT12(channel);
-        }
-    }
-
-    if (there_is_problem) {
-        LOG(CRITICAL, "\n");
-        DBGNL(0);
-    }
-
+    pnts->has_prev = delay_active;
+    pnts->last_valid = last_valid;
+    pnts->sum = sum;
+    pnts->avrg = (int32_t)(sum / npnts);
+    pnts->avrg_volt = (float)pnts->avrg * cfg()->esz7_dev.scale;
 }
 
 //---------------------------------------------------------
-static void get_adc_data(const int channel)
+static void get_hookload(void)
 {
-    // event_num: 0..3
-    static int bundle_num;
-    DBGF(4, "channel: %d", channel);
-
-    bundle_num = sram_get_ready_bundle_num(channel);
-    if (bundle_num == -1) {
-        return;
-    }
-    sram_dump_create();
-    get_data_from_sram(channel, bundle_num);
-    sram_clear_bundle_ready(channel, bundle_num);
-}
-
-//---------------------------------------------------------
-inline void get_hookload()
-{
-    int idx = 1; // ch1 ch2 (ps1 hkld)
+    int idx = 1; // proto_ver == 0: ch1, ch2 (ps1, hkld)
     if (cfg()->atlas_proto_ver == 1) {
-        idx = 2; // ch1 ch2 ch3 (ps1 ps2 hkld)
+        idx = 2; // proto_ver == 1: ch1, ch2, ch3 (ps1, ps2, hkld)
     } else if (cfg()->atlas_proto_ver == 2) {
-        idx = 3; // ch1 ch2 ch4 ch3 (ps1 ps2 ch4 hkld)
+        idx = 3; // proto_ver == 2: ch1, ch2, ch3, ch4 (ps1, ps2, ch4, hkld)
     }
-    core()->data.HKLD24bit = core()->data.values[idx].avrg;
-    if (core()->data.HKLD24bit < 0) core()->data.HKLD24bit = 0;
-    core()->data.HKLD16bit = (int16_t) ((uint32_t)core()->data.HKLD24bit >> 8u); // приведение к 16 бит
+
+    m_core.data.HKLD24bit = m_core.data.values[idx].avrg;
+    if (m_core.data.HKLD24bit < 0) {
+        m_core.data.HKLD24bit = 0;
+    }
+    m_core.data.HKLD16bit = (int16_t)((uint32_t)m_core.data.HKLD24bit >> 8u);
 }
 
 //---------------------------------------------------------
-inline void get_encoders_data()
+static void get_encoders_data(void)
 {
-    // Считать данные на энкодерах из ESZ7-board
-    Encoders_t enc = esz7_get_encoders();
-    core()->data.encoder1 = enc.Enc0Value;
-    core()->data.encoder2 = enc.Enc1Value;
-    DBGF(3, "%d %d (0x%08X 0x%08X)", core()->data.encoder1, core()->data.encoder2, core()->data.encoder1,
-         core()->data.encoder2);
+    Encoders_t enc;
+    esz7_get_encoders(&enc);
+    m_core.data.encoder1 = enc.enc1;
+    m_core.data.encoder2 = enc.enc2;
+    DBG_TRACE("enc1: %d, enc2: %d\n", m_core.data.encoder1, m_core.data.encoder2);
 }
 
 //---------------------------------------------------------
-static void core_epoll()
+static void on_adc_event(app_ctx_t *app, const struct epoll_event *event)
 {
-    static int channel;
-    static struct timespec ts, ts_current, ts_start_measu, ts_total;
-    static struct timespec ts_prev[4] = {0};
-    static uint8_t got_channels = 0u;
+    const adc_epoll_file_t *file = event->data.ptr;
+    const int ch = adc_epoll_find_event_file(file->fd);
+    if (ch < 1) {
+        return;
+    }
 
-    // ожидание данных с каналов
-    struct epoll_event events[EVENTS_EXPECTED];
-    while (m_core.thr->wakeup == YES && !m_core.thr->shuttingdown) {
-        clock_get_local_time(&ts);
+    // sysfs_notify() штатно выставляет EPOLLPRI | EPOLLERR; ошибкой считаем EPOLLHUP или чистый EPOLLERR
+    if ((event->events & EPOLLHUP) ||
+        ((event->events & EPOLLERR) && !(event->events & EPOLLPRI))) {
+        LOG(CRITICAL, "Fatal epoll event 0x%X on ADC channel %d (fd:%d)\n", event->events, ch, file->fd);
+        DBG_ERROR("Fatal epoll event 0x%X on ADC channel %d (fd:%d)\n", event->events, ch, file->fd);
+        app->running = false;
+        return;
+    }
 
-        DBGNL(4);
-        if (debug_level >= 1) {
-            if (ts_prev[0].tv_sec == 0) {
-                ts_prev[0] = ts;
-                ts_prev[1] = ts;
-                ts_prev[2] = ts;
-                ts_prev[3] = ts;
-                ts_total = ts;
-            }
-            if (got_channels == 0) {
-                ts_start_measu = ts;
-                DBGF(4, "time start measu: %s", timespec_to_str_06(&ts_start_measu, NULL));
-            }
+    if (!adc_epoll_read_event_file(file)) {
+        LOG(CRITICAL, "Failed to reset event on ADC channel %d\n", ch);
+        app->running = false;
+        return;
+    }
+
+    if (!m_core.initialized || !(event->events & EPOLLPRI)) {
+        return;
+    }
+
+    const uint8_t ch_bit = (uint8_t)(1u << (ch - 1));
+    const int bundle = sram_get_ready_bundle_num(ch);
+    if (bundle >= 0) {
+        if (m_core.cur_bundle != -1 && m_core.cur_bundle != bundle) {
+            DBG_WARNING("Frame sync reset: expected bundle %d, got %d on ch %d\n",
+                        m_core.cur_bundle, bundle, ch);
+            m_core.got_channels = 0;
+            m_core.cur_bundle = -1;
         }
-        DBGF(4, "---- epoll_wait(epl()->fd:%d, events: %d, -1);", epl()->fd, EVENTS_EXPECTED);
-        const int nEvents = epoll_wait(epl()->fd, events, EVENTS_EXPECTED, -1);
-        clock_get_local_time(&ts_current);
-        DBGF(4, "got event: %s", timespec_to_str_06(&ts_current, NULL));
-
-        if (nEvents == -1) {
-            LOG(ERROR, "500: INTERNAL ERROR: epoll_wait() returns -1, errno:%d (%s)", errno, strerror(errno));
-            DBGF(0, "\n500: INTERNAL ERROR:  epoll_wait() returns -1, errno:%d (%s)", errno, strerror(errno));
-            break;
-        }
-
-        for (int idx = 0; idx < nEvents; idx++) {
-            epl_read_event_file(events[idx].data.fd); // read event to reset him activation
-            if (m_core.thr->shuttingdown) {
-                DBG(1, "=== got shuttingdown [1]");
-                break;
-            }
-            DBGF(4, "event[%d]: 0x%08X (fd:%d)", idx, events[idx].events, events[idx].data.fd);
-
-            channel = epl_find_event_file(events[idx].data.fd);
-            if (channel == -1) {
-                LOG(ERROR, "500: INTERNAL ERROR: got unwanted event");
-                DBG(0, "500: INTERNAL ERROR: got unwanted event");
-                continue;
-            }
-
-            if (events[idx].events & EPOLLPRI) {
-                if (debug_level >= 1) {
-                    timespec_diff(&ts, &ts_prev[channel - 1], &ts_current, NULL);
-                    if (debug_level == 1) {
-                        DBGF(2, "channel: %d - from last: %ld.%09ld",
-                             channel, ts.tv_sec, ts.tv_nsec);
-                    } else {
-                        DBGF(3, "event %d/%d - channel: %d - from last: %ld.%09ld",
-                             idx + 1, nEvents, channel, ts.tv_sec, ts.tv_nsec);
-                    }
-                    ts_prev[channel - 1] = ts_current;
-                    ts_prev[channel - 1] = ts_current;
-                }
-
-                if (m_core.thr->wakeup == YES && !m_core.thr->shuttingdown) {
-                    get_adc_data(channel); // (!)
-
-                    got_channels |= 1u << (channel - 1u);
-                    DBGF(4, "got channels: %s %s %s %s", (got_channels & 0x01u) == 0 ? "0" : "1",
-                         (got_channels & 0x02u) == 0 ? "0" : "2",
-                         (got_channels & 0x04u) == 0 ? "0" : "3", (got_channels & 0x08u) == 0 ? "0" : "4");
-                }
-            } else if (events[idx].events & EPOLLERR) {
-                DBGF(1, "epoll event[%d] - got error\n", idx);
-            }
-        } // for()
-
-        if (m_core.thr->shuttingdown) {
-            break;
+        if (m_core.cur_bundle == -1) {
+            m_core.cur_bundle = (int8_t)bundle;
         }
 
-        uint8_t req_channels = 0x0F;
-        // data processing and send out
-        if (got_channels == req_channels) {
-            DBG(4, "all channels captured");
-            got_channels = 0;
+        read_data_from_bram(ch, bundle);
+        __sync_synchronize(); // ARM DMB: завершаем чтение BRAM до сброса флага
+        sram_clear_bundle_ready(ch, bundle);
+        m_core.got_channels |= ch_bit;
+    }
 
-            get_encoders_data(); // (!)
-            get_hookload();
+    if (m_core.got_channels == 0x0F) {
+        m_core.got_channels = 0;
+        m_core.cur_bundle = -1;
 
-            if (cfg()->mode == MODE_ATLAS) {
-                atlas_data_send(); // (!)
-                wits_send_data(); // (!)
-                atlas_write_telemetry();
-            } else if (cfg()->mode == MODE_APS) {
-                ads_data_send(channel); // (!)
-                siu_data_send(channel);
-                dtr_data_send(); // (!)
-                aps_wits_data_send();
-                aps_write_stat();
-            }
+        get_encoders_data();
+        get_hookload();
 
-
-            if (debug_level >= 3) {
-                static char buf1[TIMEBUFLEN];
-                static char buf2[TIMEBUFLEN];
-                static struct timespec ts1, ts2;
-                timespec_diff(&ts1, &ts_start_measu, &ts_current, NULL);
-                clock_get_local_time(&ts_current);
-                timespec_diff(&ts2, &ts_total, &ts_current, NULL);
-                DBGF(3, "measurement: %s, total: %s\n\n", timespec_to_str_06(&ts1, buf1),
-                     timespec_to_str_06(&ts2, buf2));
-            }
-        }
-    } // while()
-    DBG(1, "--- core_epoll finished");
+        atlas_data_send();
+        wits_send_data();
+        write_telemetry();
+    }
 }
 
 //---------------------------------------------------------
-static int thread_stop(thr_t *thr)
+void core_close(int epoll_fd)
 {
-    (void) thr; // unused now
-    // core_t *core = (core_t *) thr->payload;
-    sram_dump_close();
-    return 0;
+    if (epoll_fd >= 0) {
+        for (size_t i = 0; i < adc_epoll_size(); i++) {
+            if (adc_epoll()->file[i].fd >= 0) {
+                epoll_ctl(epoll_fd, EPOLL_CTL_DEL, adc_epoll()->file[i].fd, NULL);
+            }
+        }
+    }
+    esz7_adc_stop();
+    adc_epoll_close();
+    esz7_close();
+    m_core.initialized = false;
 }
 
 //---------------------------------------------------------
-///
-/// Main procedure that does some real job with ESZ7 ADC
-///
-static int thread_start(thr_t *thr)
+bool core_init(int epoll_fd)
 {
-    static char timebuf[TIMEBUFLEN];
-    struct timespec ts_start, ts_current;
+    m_core.npnts = MAX_NPNTS;
+    m_core.got_channels = 0;
+    m_core.cur_bundle = -1;
 
-    // init
-    m_core.thr = thr;
-    m_core.data.max_npnts = MAX_NPNTS;
-    for (int ch = 0; ch < 4; ch++) {
-        m_core.data.toggle[ch] = 0;
-        toggle_points_buffer_ch(ch);
+    for (int i = 0; i < 4; i++) {
+        m_core.data.values[i].channel = i + 1;
+        m_core.data.values[i].R = m_core.data.values[i].points;
+        m_core.data.values[i].has_prev = false;
+        m_core.data.values[i].last_valid = 0;
     }
 
-    DBGF(1, "\n[tid:%08lX] --- %s (%s) going to be started...",
-         pthread_self(), thr->name, thr_type_to_string(thr->type));
+    if (!adc_epoll_open()) {
+        return false;
+    }
 
-    do {
-        if (epl_open()) {
-            break;
+    if (!esz7_open(m_core.npnts)) {
+        adc_epoll_close();
+        return false;
+    }
+
+    for (size_t i = 0; i < adc_epoll_size(); i++) {
+        struct epoll_event ev = {
+            .events   = EPOLLPRI | EPOLLERR,
+            .data.ptr = &adc_epoll()->file[i],
+        };
+        if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, adc_epoll()->file[i].fd, &ev) < 0) {
+            LOG(ERROR, "epoll_ctl(ADD adc[%zu]) failed: %s\n", i, strerror(errno));
+            core_close(epoll_fd);
+            return false;
         }
-        DBG(1, "try restart...");
-        nsleep(TS_1SEC * 2);
-    } while (!m_core.thr->shuttingdown);
-
-    if (m_core.thr->shuttingdown) {
-        DBG(1, "--- core thread shutting down... [2]");
-        m_core.thr = NULL;
-        epl_close();
-        return 0;
+        adc_epoll()->file[i].epol.on_event = on_adc_event;
     }
 
-    //---------------------------------------------
-    if (cfg()->test_mode) {
-        core_test_mode();
-        m_core.thr = NULL;
-        return 0;
+    if (!esz7_dev_adc_start()) {
+        LOG(FATAL, "Can't start ESZ7 ADC autoscan\n");
+        core_close(epoll_fd);
+        return false;
     }
 
-    //---------------------------------------------
-    DBG(1, "start ESZ7 ADC autoscan...");
-    dev_start_channels();
-    DevStat_t status;
-    dev_read_status(&status);
-    DBGF(1, "AUTOSCAN: 0x%08X - %s", status.value, print_dev_status(&status));
-
-    //---------------------------------------------
-    if (cfg()->mode == MODE_ATLAS) {
-        DBG(1, "==== Atlas mode was selected ====");
-        // посылать данные в UDP-порт всегда, не ожидая какой-либо готовности
-        thr_wakeup(m_core.thr);
-    } else if (cfg()->mode == MODE_APS) {
-        DBG(1, "==== APS mode was selected ====");
-#if 1
-        // ждать разрешения для выдачи данных от других потоков
-        thr_asleep(m_core.thr);
-        DBGF(3, "-- %s paused...", m_core.thr->name);
-#else
-        thr_wakeup(m_core.thr);
-#endif
-    }
-
-    nanosleep(&(struct timespec){.tv_sec = 0, .tv_nsec = TS_10MS}, NULL);
-
-    //---------------------------------------------
-    do {
-        clock_get_local_time(&ts_start);
-
-        pthread_mutex_lock(&m_core.thr->mutex);
-        int rc = 0;
-        while (m_core.thr->wakeup != YES && rc == 0) {
-            DBGF(8, "%s pthread_cond_wait() - waiting for event", m_core.thr->name);
-            rc = pthread_cond_wait(&m_core.thr->cond, &m_core.thr->mutex);
-            DBGF(4, "%s pthread_cond_wait() - enabled to work ( rc:%d %s)",
-                 m_core.thr->name, rc, (rc != 0 ? strerror(rc) : ""));
-        }
-        if (m_core.thr->shuttingdown) {
-            DBG(3, "got shutting down...");
-            pthread_mutex_unlock(&m_core.thr->mutex);
-            break;
-        }
-        pthread_mutex_unlock(&m_core.thr->mutex);
-
-        core_epoll(); // main job here...
-    } while (!m_core.thr->shuttingdown);
-
-    DBG(1, "--- core thread shutting down...");
-    m_core.thr = NULL;
-
-    //---------------------------------------------
-    epl_close();
-    dev_stop_channels();
-    dev_read_status(&status);
-    DBGF(1, "AUTOSCAN: 0x%08X - %s", status.value, print_dev_status(&status));
-
-    clock_get_local_time(&ts_current);
-    struct timespec ts;
-    timespec_diff(&ts, &ts_start, &ts_current, NULL);
-    char timebuf2[TIMEBUFLEN], timebuf3[TIMEBUFLEN];
-    LOG(INFO, "work time: %s sec [%s  -  %s]",
-        timespec_to_str_03(&ts, timebuf3),
-        timespec_to_dd_mm_yyyy_hh_mm_ss_nz(&ts_start, 0, timebuf),
-        timespec_to_dd_mm_yyyy_hh_mm_ss_nz(&ts_current, 0, timebuf2));
-    DBGF(0, "work time: %s sec [%s  -  %s]",
-         timespec_to_str_03(&ts, timebuf3),
-         timespec_to_dd_mm_yyyy_hh_mm_ss_nz(&ts_start, 0, timebuf),
-         timespec_to_dd_mm_yyyy_hh_mm_ss_nz(&ts_current, 0, timebuf2));
-    DBG(3, "--- core_thread finished ---");
-    return 0;
-}
-
-//---------------------------------------------------------
-bool core_run()
-{
-    THR_START(thr, THR_JOIN, thread_start, thread_stop, &m_core, false, "Core");
-    if (!thr) {
-        return FAIL;
-    }
-    thr->type = THR_TYPE_CORE;
-    DBG_NSLEEP(TS_500MS);
-    return OK;
+    m_core.initialized = true;
+    DBG_INFO("Core ADC initialized (npnts=%u)\n", m_core.npnts);
+    return true;
 }

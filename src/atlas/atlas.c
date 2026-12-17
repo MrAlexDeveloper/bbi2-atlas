@@ -1,43 +1,46 @@
-/**
+﻿/**
   \file   atlas.c
   \author Aleksey Lekhtin
-  \date   Feb 26, 2025
   \brief  Работа с Atlas
 */
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
-#include <fcntl.h>
-#include <errno.h>
 #include <unistd.h>
 
 #include "atlas.h"
+
+#include <inttypes.h>
+#include <stdlib.h>
+
 #include "atlas_socket.h"
 #include "cfg.h"
+#include "core.h"
 #include "dbg.h"
 #include "log.h"
-#include "core.h"
-#include "utils.h"
 #include "wits.h"
 
 /*---------------------------------------------------------*/
 static atlas_t m_atlas = {
-        .host = {},
-        .npnts500 = 500,
-        .packet = {},
+        .npnts = 500,
         .packet.nbytes = 0,
         .packet.bytes = NULL,
-        .fd_stat = -1,
+        .telemetry_fd = -1,
+        .telemetry_target_path = NULL,
+        .telemetry_tmp_path = NULL,
+        .telemetry_fname = "telemetry-atlas.txt",
 };
 
 /*---------------------------------------------------------*/
-inline atlas_t *atlas()
+atlas_t *atlas(void)
 {
     return &m_atlas;
 }
 
 /*---------------------------------------------------------*/
-bool atlas_run()
+bool atlas_run(void)
 {
     m_atlas.host_total = sizeof(m_atlas.host) / sizeof(m_atlas.host[0]);
     const host_t *cfg_hosts = cfg()->atlas_host;
@@ -47,98 +50,219 @@ bool atlas_run()
         m_atlas.host[i].sock2.fd = INVALID_SOCKET;
     }
 
-    strncpy(m_atlas.serno, cfg()->atlas_serno, sizeof(m_atlas.serno) - 1);
+    strncpy(m_atlas.serno, cfg()->serno, sizeof(m_atlas.serno) - 1);
 
     atlas_packet_init();
     if (!atlas_open_udp_socket()) {
-        return FAIL;
+        return false;
     }
 
-    if (atlas()->fd_stat == -1) {
-        char fname[256 + 32];
-        snprintf(fname, sizeof(fname), "%s/telemetry.txt", cfg()->tempdir);
-        atlas()->fd_stat = open(fname, O_CREAT | O_TRUNC | O_WRONLY, 0640);
-        if (atlas()->fd_stat == -1) {
-            LOG(INFO, "can't create telemetry file '%s'", fname);
-            DBGF(0, "WARNING: can't create telemetry file '%s' - SKIP - (%d) %s", fname, errno, strerror(errno));
-        }
-    }
-
-    DBG(1, "started");
-    return OK;
+    DBG_INFO("started\n");
+    return true;
 }
 
 /*---------------------------------------------------------*/
-void atlas_stop()
+void atlas_stop(void)
 {
-    DBG(4);
+    DBG_TRACE("+\n");
     atlas_socket_close();
     atlas_packet_free();
-    if (atlas()->fd_stat == -1) {
-        close(atlas()->fd_stat);
-        atlas()->fd_stat = -1;
-    }
+    close_telemetry();
 }
 
 //---------------------------------------------------------
-inline void atlas_data_send()
+void atlas_data_send(void)
 {
     atlas_make_binary_packet();
 
-    DBGF(2, ">>> Atlas packet #%-2d - %u ms (size: %d)", atlas()->packet.rtp.fixed_part.seqnum,
-         atlas()->packet.rtp.fixed_part.timerange,
-         atlas()->packet.nbytes);
+    DBG_DEBUG(">>> Atlas packet #%-2d - %u ms (size: %d)\n",
+              m_atlas.packet.rtp.fixed_part.seqnum,
+              m_atlas.packet.rtp.fixed_part.timerange,
+              m_atlas.packet.nbytes);
 
     atlas_socket_send();
 }
 
 //---------------------------------------------------------
-inline void atlas_write_telemetry()
+void close_telemetry(void)
 {
-    if (atlas()->fd_stat == -1) {
+    if (m_atlas.telemetry_fd >= 0) {
+        close(m_atlas.telemetry_fd);
+        m_atlas.telemetry_fd = -1;
+    }
+
+    free(m_atlas.telemetry_target_path);
+    m_atlas.telemetry_target_path = NULL;
+
+    free(m_atlas.telemetry_tmp_path);
+    m_atlas.telemetry_tmp_path = NULL;
+}
+
+//---------------------------------------------------------
+static bool open_telemetry(void)
+{
+    static bool telemetry_file_ok = true;
+
+    if (!telemetry_file_ok) {
+        return false;
+    }
+
+    if (m_atlas.telemetry_target_path == NULL) {
+        const int num_target = snprintf(NULL, 0, "%s/%s", cfg()->telemetry_dir, m_atlas.telemetry_fname);
+        const int num_tmp = snprintf(NULL, 0, "%s/.%s.tmp", cfg()->telemetry_dir, m_atlas.telemetry_fname);
+        if (num_target <= 0 || num_tmp <= 0) {
+            telemetry_file_ok = false;
+            return false;
+        }
+
+        const size_t sz_target = (size_t) num_target + 1;
+        const size_t sz_tmp = (size_t) num_tmp + 1;
+
+        m_atlas.telemetry_target_path = malloc(sz_target);
+        m_atlas.telemetry_tmp_path = malloc(sz_tmp);
+        if (m_atlas.telemetry_target_path == NULL || m_atlas.telemetry_tmp_path == NULL) {
+            free(m_atlas.telemetry_target_path);
+            m_atlas.telemetry_target_path = NULL;
+            free(m_atlas.telemetry_tmp_path);
+            m_atlas.telemetry_tmp_path = NULL;
+            telemetry_file_ok = false;
+            DBG_ERROR("malloc() failed for telemetry paths\n");
+            return false;
+        }
+
+        snprintf(m_atlas.telemetry_target_path, sz_target, "%s/%s", cfg()->telemetry_dir, m_atlas.telemetry_fname);
+        snprintf(m_atlas.telemetry_tmp_path, sz_tmp, "%s/.%s.tmp", cfg()->telemetry_dir, m_atlas.telemetry_fname);
+    }
+
+    if (m_atlas.telemetry_fd >= 0) {
+        return true;
+    }
+
+    m_atlas.telemetry_fd = open(m_atlas.telemetry_tmp_path, O_CREAT | O_TRUNC | O_WRONLY, 0644);
+    if (m_atlas.telemetry_fd == -1) {
+        telemetry_file_ok = false;
+        LOG(INFO, "can't create telemetry file '%s'\n", m_atlas.telemetry_tmp_path);
+        DBG_WARNING("WARNING: can't create telemetry file '%s' - SKIP - (%d) %s\n",
+                    m_atlas.telemetry_tmp_path, errno, strerror(errno));
+        return false;
+    }
+
+    return true;
+}
+
+//---------------------------------------------------------
+void write_telemetry(void)
+{
+    if (!open_telemetry()) {
         return;
     }
-    static char buf[1024];
-    snprintf(buf, sizeof(buf),
-             "enc: %d %d\n"
-             "adcref: %0.04f %0.20f\n"
-             "ch1avrg: %08d %08X %11.8f\n"
-             "ch2avrg: %08d %08X %11.8f\n"
-             "ch3avrg: %08d %08X %11.8f\n"
-             "ch4avrg: %08d %08X %11.8f\n"
-             "wits: %d %d\n"
-             "sentok: %d %d\n",
-             core()->data.encoder1,
-             core()->data.encoder2,
-             cfg()->adc_ref,
-             cfg()->adc_scale,
-             core()->data.values[0].avrg, core()->data.values[0].avrg, core()->data.values[0].avrg * cfg()->adc_scale,
-             core()->data.values[1].avrg, core()->data.values[1].avrg, core()->data.values[1].avrg * cfg()->adc_scale,
-             core()->data.values[2].avrg, core()->data.values[2].avrg, core()->data.values[2].avrg * cfg()->adc_scale,
-             core()->data.values[3].avrg, core()->data.values[3].avrg, core()->data.values[3].avrg * cfg()->adc_scale,
-             wits()->send_ok,
-             wits()->send_error,
-             atlas()->send_ok,
-             atlas()->send_error);
-    lseek(atlas()->fd_stat, 0, SEEK_SET);
-    write(atlas()->fd_stat, buf, strlen(buf));
-    DBGF(5, "stat: %s", replace(buf, '\n', ' '));
 
-    for (size_t i = 0; i < atlas()->host_total; ++i) {
-        if (atlas()->host[i].name[0] != 0) {
-            snprintf(buf, sizeof(buf),
-                     "sendto%u: %s;%u;%s;%u;%s\n",
-                     i+1,
-                     atlas()->host[i].name,
-                     atlas()->host[i].port1,
-                     atlas()->host[i].status1,
-                     atlas()->host[i].port2,
-                     atlas()->host[i].status2);
-        } else {
-            snprintf(buf, sizeof(buf), "sendto%u: ;;;;\n", i+1);
+    static char buf[1024 * 32];
+    size_t offset = 0;
+    int written;
+
+    for (size_t ch = 0; ch < 4; ch++) {
+        if (offset >= sizeof(buf)) {
+            break;
         }
-        write(atlas()->fd_stat, buf, strlen(buf));
-        DBGF(5, "stat: %s", replace(buf, '\n', ' '));
+
+        written = snprintf(buf + offset, sizeof(buf) - offset, "ch%zu: ", ch + 1);
+        if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
+            break;
+        }
+        offset += (size_t) written;
+
+        for (uint16_t n = 0; n < m_atlas.npnts; ++n) {
+            written = snprintf(buf + offset, sizeof(buf) - offset, "%" PRId32 " ", core()->data.values[ch].points[n]);
+            if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
+                break;
+            }
+            offset += (size_t) written;
+        }
+        if (offset + 1 < sizeof(buf)) {
+            buf[offset++] = '\n';
+        }
+
+        written = snprintf(buf + offset, sizeof(buf) - offset,
+                           "ch%zu_avg: %06X num\n"
+                           "ch%zu_avg_v: %.6f V\n",
+                           ch + 1, core()->data.values[ch].avrg,
+                           ch + 1, core()->data.values[ch].avrg_volt);
+        if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
+            break;
+        }
+        offset += (size_t) written;
     }
-    write(atlas()->fd_stat, "\n", 1);
+
+    written = snprintf(buf + offset, sizeof(buf) - offset,
+                       "enc1: %" PRId32 " cnt\n"
+                       "enc2: %" PRId32 " cnt\n"
+                       "adc_ref: %0.2f v\n"
+                       "adc_scale: %.16f v/bit\n",
+                       core()->data.encoder1,
+                       core()->data.encoder2,
+                       cfg()->esz7_dev.ref,
+                       cfg()->esz7_dev.scale);
+    if (written > 0 && (size_t) written < sizeof(buf) - offset) {
+        offset += (size_t) written;
+    }
+#if 0
+    written = snprintf(buf + offset, sizeof(buf) - offset,
+                       "wits: %d %d\n"
+                       "sentok: %d %d\n",
+                       wits()->send_ok,
+                       wits()->send_error,
+                       m_atlas.send_ok,
+                       m_atlas.send_error);
+    if (written > 0 && (size_t) written < sizeof(buf) - offset) {
+        offset += (size_t) written;
+    }
+#endif
+
+#if 0
+    for (size_t i = 0; i < m_atlas.host_total; ++i) {
+        if (offset >= sizeof(buf)) {
+            break;
+        }
+        if (m_atlas.host[i].name[0] != 0) {
+            written = snprintf(buf + offset, sizeof(buf) - offset,
+                               "sendto%zu: %s;%u;%s;%u;%s\n",
+                               i + 1,
+                               m_atlas.host[i].name,
+                               m_atlas.host[i].port1,
+                               m_atlas.host[i].status1,
+                               m_atlas.host[i].port2,
+                               m_atlas.host[i].status2);
+        } else {
+            written = snprintf(buf + offset, sizeof(buf) - offset, "sendto%zu: ;;;;\n", i + 1);
+        }
+        if (written > 0 && (size_t) written < sizeof(buf) - offset) {
+            offset += (size_t) written;
+        }
+    }
+#endif
+
+    size_t total_written = 0;
+    bool write_ok = true;
+    while (total_written < offset) {
+        const ssize_t num = write(m_atlas.telemetry_fd, buf + total_written, offset - total_written);
+        if (num == -1) {
+            if (errno == EINTR) {
+                continue;
+            }
+            DBG_ERROR("write() failed: (%d) %s\n", errno, strerror(errno));
+            write_ok = false;
+            break;
+        }
+        total_written += (size_t) num;
+    }
+
+    close(m_atlas.telemetry_fd);
+    m_atlas.telemetry_fd = -1;
+
+    if (write_ok) {
+        if (rename(m_atlas.telemetry_tmp_path, m_atlas.telemetry_target_path) == -1) {
+            DBG_ERROR("rename() failed: (%d) %s\n", errno, strerror(errno));
+        }
+    }
 }

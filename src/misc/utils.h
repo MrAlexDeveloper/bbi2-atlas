@@ -64,12 +64,9 @@ struct tm *gmt_time(const time_t *secs, struct tm *tm);
 struct tm *local_time(const time_t *secs, struct tm *tm);
 const char *secs_to_gmt_yymmdd_hhmmss(time_t secs);
 const char *secs_to_gmt_ddmmyyyy_hhmmss(time_t secs, char *out);
-const char *get_date_time();
 
 int nsleep(long int nsec);
 int ssleep(long int sec);
-int thr_sleep_ms(thr_t *thr, long ms);
-int thr_sleep_absolute(thr_t *thr, struct timespec *next_time, const long ms);
 
 bool remove_file(const char *filename);
 void print_hexdump(const char *data, int datalen);
@@ -82,8 +79,6 @@ unsigned char check_byteorder();
 void replace_dot_to_comma(decimal_delimiter_t delimiter, char *str);
 void replace_comma_to_dot(char *str);
 char *replace(char *str, char from, char to);
-
-uint8_t channel_to_onehot(int channel);
 
 int generate_uuid_getrandom(char *dst);
 

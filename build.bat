@@ -3,13 +3,12 @@
 
 set "PATH=E:\app\CMake\bin;E:\app\arm-none-linux-gnueabihf\bin;%PATH%"
 
-@SET PRJNAME=esz7
 @SET BUILDTYPE=%1
 @IF "%BUILDTYPE%" EQU "" (
     @SET BUILDTYPE=Debug
 )
 @SET BUILDDIR=build-%BUILDTYPE%
-@SET EXEFILE=%BUILDDIR%\esz7
+@SET EXEFILE=%BUILDDIR%\bbi2-atlas
 
 @IF NOT EXIST "CMakeLists.txt" (
     @echo.

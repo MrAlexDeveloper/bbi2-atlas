@@ -10,7 +10,7 @@
 /**
  * Вывод версии
  */
-inline const char *version()
+const char *version(void)
 {
     return APP_NAME " Ver. " VER_NUM " " VER_DATE " [built " __DATE__ " " __TIME__ "]";
 }

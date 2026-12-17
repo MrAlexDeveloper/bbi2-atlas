@@ -1,26 +1,21 @@
-/**
+﻿/**
   \file   core.h
-  \author Aleksey Lekhtin
-  \date   Okt  3, 2025
-  \brief  Работы с CORE
+  \brief  Ядро сбора данных ESZ7 на базе epoll
 */
 
 #ifndef CORE__H
 #define CORE__H
 
-#include <stdint.h>
 #include <stdbool.h>
+#include "core_t.h"
 
-core_t *core();
-bool core_run();
-bool core_cmd_run();
-void core__wakeup();
+core_t *core(void);
 
-// private methods
-void core_test_mode();
-void toggle_points_buffer_ch(int ch);
-void get_data_from_sram(int channel, int bundle_num);
-void get_encoders_data();
-void get_hookload();
+bool core_init(int epoll_fd);
+void core_close(int epoll_fd);
 
-#endif //CORE__H
+bool core_cmd_init(int epoll_fd);
+void core_cmd_close(int epoll_fd);
+
+#endif // CORE__H
+

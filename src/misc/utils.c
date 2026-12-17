@@ -5,6 +5,10 @@
   \brief  Some helper tools
 */
 
+#include "cfg.h"
+#include "dbg.h"
+#include "utils.h"
+
 #include <errno.h>
 #include <fts.h>
 #include <fcntl.h>
@@ -14,12 +18,8 @@
 #include <sys/stat.h>
 #include <time.h>
 
-#include "cfg.h"
-#include "dbg.h"
-#include "utils.h"
-
-static thread_local char innerbuf[TIMEBUFLEN] = {0};
-static thread_local struct timespec m_ts;
+static _Thread_local char innerbuf[TIMEBUFLEN] = {0};
+///// static thread_local struct timespec m_ts;
 
 //---------------------------------------------------------
 unsigned char check_byteorder()
@@ -29,10 +29,10 @@ unsigned char check_byteorder()
     char *c = (char *) &x; // Cast the address of x to a char pointer
     if (*c == 1) {
         order = 'L';
-        DBG(2, "System is little-endian");
+        DBG_INFO("System is little-endian\n");
     } else {
         order = 'B';
-        DBG(2, "System is big-endian");
+        DBG_INFO("System is big-endian\n");
     }
     return order;
 }
@@ -90,20 +90,6 @@ uint8_t channel_to_hex(int channel)
 }
 
 //---------------------------------------------------------
-/**
- * Converts channel number to hex-representation for device
- * @param channel - channel number (1..4)
- * @return hex-representation
- * @return (0001 0010 0100 1000)
- */
-uint8_t channel_to_onehot(int channel)
-{
-    if (channel < 1 || channel > 4)
-        channel = 1;
-    return (1 << (channel - 1));
-}
-
-//---------------------------------------------------------
 int hex_to_channel(uint8_t one_hot_value)
 {
     if (one_hot_value == 1) {
@@ -122,7 +108,7 @@ int hex_to_channel(uint8_t one_hot_value)
 }
 
 //---------------------------------------------------------
-inline int nsleep(const long int nsec)
+int nsleep(const long int nsec)
 {
     const struct timespec reqtime = {
             .tv_sec = nsec / 1000000000L,
@@ -136,116 +122,29 @@ inline int nsleep(const long int nsec)
         if (e == EINTR) {
             return 0;
         }
-        DBGF(0, "500: INTERNAL ERROR: %s:%d failed - (%d), %s", __func__, __LINE__, e, strerror(e));
+        DBG_ERROR("500: INTERNAL ERROR: %s:%d failed - (%d), %s\n", __func__, __LINE__, e, strerror(e));
         return -1;
     }
     return 0;
 }
 
 //---------------------------------------------------------
-inline int ssleep(const long int sec)
+int ssleep(const long int sec)
 {
     const struct timespec *reqtime = &(struct timespec){.tv_sec = sec, .tv_nsec = 0};
     const int ret = nanosleep(reqtime, NULL);
     if (ret == -1) {
         const int e = errno;
-        DBGF(0, "500: INTERNAL ERROR: %s:%d failed - (%d), %s", __func__, __LINE__, e, strerror(e));
+        DBG_ERROR("500: INTERNAL ERROR: %s:%d failed - (%d), %s\n", __func__, __LINE__, e, strerror(e));
         return -1;
     }
     return 0;
 }
 
 //---------------------------------------------------------
-int thr_sleep_absolute(thr_t *thr, struct timespec *next_time, const long ms)
-{
-    int rc = 0;
-
-    pthread_mutex_lock(&thr->mutex);
-    if (thr->shuttingdown) {
-        pthread_mutex_unlock(&thr->mutex);
-        return 1;
-    }
-
-    next_time->tv_sec += (ms / 1000);
-    next_time->tv_nsec += (ms % 1000) * 1000000L;
-
-    if (next_time->tv_nsec >= 1000000000L) {
-        next_time->tv_sec++;
-        next_time->tv_nsec -= 1000000000L;
-    }
-
-    while (!thr->shuttingdown && rc == 0) {
-        rc = pthread_cond_timedwait(&thr->cond, &thr->mutex, next_time);
-    }
-
-    const int should_close = thr->shuttingdown;
-    pthread_mutex_unlock(&thr->mutex);
-    return should_close;
-}
-
-//---------------------------------------------------------
-/// @return 1 - thread is finishing else 0
-int thr_sleep_ms(thr_t *thr, const long ms)
-{
-    struct timespec ts;
-    int rc = 0;
-
-    pthread_mutex_lock(&thr->mutex);
-    if (thr->shuttingdown) {
-        pthread_mutex_unlock(&thr->mutex);
-        return 1;
-    }
-
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    ts.tv_sec += (ms / 1000);
-    ts.tv_nsec += (ms % 1000) * 1000000L;
-    if (ts.tv_nsec >= 1000000000L) {
-        ts.tv_sec++;
-        ts.tv_nsec -= 1000000000L;
-    }
-
-    while (!thr->shuttingdown && rc == 0) {
-        rc = pthread_cond_timedwait(&thr->cond, &thr->mutex, &ts);
-    }
-
-    const int should_close = thr->shuttingdown;
-    pthread_mutex_unlock(&thr->mutex);
-    return should_close;
-}
-
-//---------------------------------------------------------
-/**
- * Return the local date/time in mode '%Y-%m-%d %H:%M:%S'
- * @return string
- */
-const char *get_date_time()
-{
-    char bf[32];
-    struct tm tm = clock_get_local_time(&m_ts);
-    strftime(bf, sizeof(bf), "%d.%m.%Y %H:%M:%S", &tm);
-    snprintf(innerbuf, sizeof(innerbuf), "%s.%03ld", bf, m_ts.tv_nsec / 1000000);
-    return innerbuf;
-#if 0
-    struct tm tm = {0};
-    int err = 0;
-    time_t tim;
-    time(&tim);
-    if (!local_time(&tim, &tm)) {
-        //printf("%s(): localtime() failed\n", __func__);
-        return "00:00:00";
-    }
-    int len = (int) strftime(innerbuf, 20, "%Y-%m-%d %H:%M:%S", &tm);
-    if (len == 0) {
-        return "00:00:00";
-    }
-    return innerbuf;
-#endif
-}
-
-//---------------------------------------------------------
 /// @brief Выдает локальное время (POSIX / Windows)
 /// @note call tzset() before using
-inline struct tm clock_get_local_time(struct timespec *ts)
+struct tm clock_get_local_time(struct timespec *ts)
 {
     struct tm tm;
     clock_gettime(CLOCK_REALTIME, ts);
@@ -261,7 +160,7 @@ inline struct tm clock_get_local_time(struct timespec *ts)
  * @param[in] ns - nanoseconds
  * @param[out] ts - time specificaton
  */
-inline void ns_to_timespec(uint64_t ns, struct timespec *ts)
+void ns_to_timespec(uint64_t ns, struct timespec *ts)
 {
     ts->tv_sec = (time_t) (ns / (uint64_t) 1000000000);
     ts->tv_nsec = (long) (ns - (uint64_t) (ts->tv_sec * 1000000000));
@@ -274,7 +173,7 @@ inline void ns_to_timespec(uint64_t ns, struct timespec *ts)
  * @param ts - time specification
  * @return time in nanoseconds
  */
-inline uint64_t timespec_to_ns(const struct timespec *ts)
+uint64_t timespec_to_ns(const struct timespec *ts)
 {
     uint64_t ns = (uint64_t) ts->tv_sec * 1000000000;
     ns += (uint64_t) ts->tv_nsec;
@@ -355,13 +254,13 @@ static const char *timespec_to_str_nz(const struct timespec *ts, char *out, int 
 }
 
 //---------------------------------------------------------
-inline const char *timespec_to_str_03(const struct timespec *ts, char *out)
+const char *timespec_to_str_03(const struct timespec *ts, char *out)
 {
     return timespec_to_str_nz(ts, out, 3);
 }
 
 //---------------------------------------------------------
-inline const char *timespec_to_str_06(const struct timespec *ts, char *out)
+const char *timespec_to_str_06(const struct timespec *ts, char *out)
 {
     return timespec_to_str_nz(ts, out, 6);
 }
@@ -525,7 +424,7 @@ bool test_diff_timespec()
     };
     int numslen = sizeof(nums) / sizeof(nums[0]);
     int minus;
-    bool good = OK;
+    bool good = true;
     for (int i = 0; i < numslen; i++) {
         printf("+++ %ld.%.09ld - %ld.%.09ld = (%ld.%.09ld) = ",
                nums[i].t1.tv_sec, nums[i].t1.tv_nsec,
@@ -536,7 +435,7 @@ bool test_diff_timespec()
         bool ok = (t.tv_sec == nums[i].tex.tv_sec && t.tv_nsec == nums[i].tex.tv_nsec && minus == nums[i].minus);
         printf("%1s%ld.%.09ld sec - %s\n", (minus ? "-" : ""), t.tv_sec, t.tv_nsec, (ok ? "OK" : "FAILED"));
         if (!ok) {
-            good = FAIL;
+            good = false;
         }
     }
     return good;
@@ -765,31 +664,28 @@ bool remove_file(const char *filename)
         fprintf(stderr, "%s(): ERROR: '%s' is invalid name.\n", __func__, filename);
         fprintf(stderr, "%s(): ERROR: absolute path starting with / or relative from current ./ is allowed\n",
                 __func__);
-        return FAIL;
+        return false;
     }
     if (filename[0] == '.' && filename[1] != '/') {
         fprintf(stderr, "%s(): ERROR: '%s' is invalid name.\n", __func__, filename);
         fprintf(stderr, "%s(): ERROR: absolute path starting with / or relative from current ./ is allowed\n",
                 __func__);
-        return FAIL;
+        return false;
     }
     if (filename[0] != '.' && filename[0] != '/') {
         fprintf(stderr, "%s(): ERROR: '%s' is invalid name.\n", __func__, filename);
         fprintf(stderr, "%s(): ERROR: absolute path starting with / or relative from current ./ is allowed\n",
                 __func__);
-        return FAIL;
+        return false;
     }
 
     int ret = recursive_delete(filename);
-    return (ret == 0 ? OK : FAIL);
+    return (ret == 0 ? true : false);
 }
 
 //---------------------------------------------------------
-enum
-{
-    WINDOWS_TICK = 10000000,
-    SEC_TO_UNIX_EPOCH = 11644473600
-};
+static const uint64_t WINDOWS_TICK = 10000000;
+static const uint64_t SEC_TO_UNIX_EPOCH = 1164447360;
 
 //---------------------------------------------------------
 void windows_filetime_to_secs(uint64_t windows_ticks, uint32_t *unix_sec, uint32_t *unix_ns)
@@ -814,7 +710,7 @@ void windows_filetime_to_secs(uint64_t windows_ticks, uint32_t *unix_sec, uint32
 void print_hexdump(const char *data, int datalen)
 {
     if (!data) {
-        DBGF(1, "obj: %p. skip", data);
+        DBG_DEBUG("obj: %p. skip\n", data);
         return;
     }
 
@@ -850,7 +746,7 @@ void print_hexdump(const char *data, int datalen)
 void print_uint32dump(const char *data, int datanum)
 {
     if (!data) {
-        DBGF(1, "obj: %p. skip", data);
+        DBG_DEBUG("obj: %p. skip\n", data);
         return;
     }
 

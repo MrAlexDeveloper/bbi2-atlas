@@ -5,13 +5,13 @@
     \date   22.01.2025
 */
 
-#ifndef VER_H__
-#define VER_H__
+#ifndef VER_H
+#define VER_H
 
-#define APP_NAME  "BBI2-ESZ7"
-#define VER_NUM   "2.3.13"
-#define VER_DATE "Nov  6 2026"
+#define APP_NAME  "BBI2-ATLAS"
+#define VER_NUM   "2.5.1"
+#define VER_DATE "Dec 17 2026"
 
-const char *version();
+const char *version(void);
 
-#endif //VER_H__
+#endif //VER_H
