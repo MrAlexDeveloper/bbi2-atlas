@@ -1,4 +1,4 @@
-﻿/**
+/**
   \file   atlas.c
   \author Aleksey Lekhtin
   \brief  Работа с Atlas

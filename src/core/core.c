@@ -1,4 +1,4 @@
-﻿/**
+/**
   \file   core.c
   \brief  Processing ADC and encoder events (epoll)
 */

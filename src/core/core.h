@@ -1,4 +1,4 @@
-﻿/**
+/**
   \file   core.h
   \brief  Ядро сбора данных ESZ7 на базе epoll
 */

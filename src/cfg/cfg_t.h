@@ -26,30 +26,6 @@ typedef enum decimal_delimiter_t
     DECIMAL_COMMA
 } decimal_delimiter_t;
 
-///// typedef struct mem_cfg_t
-///// {
-/////     int reg_mem_fd;
-/////     void *reg_mem_map;
-/////     int sram_fd[4];
-/////     void *sram_map[4];
-///// } mem_cfg_t;
-/////
-///// typedef struct adc_cfg_t
-///// {
-/////     uint32_t fpgafreq; // Gz
-/////     uint8_t reg_mode0;
-/////     uint8_t reg_mode1;
-/////     uint8_t reg_mode3;
-/////     uint8_t reg_mode4;
-/////     uint8_t reg_ref;
-/////     uint32_t scanperiod; // ticks until fpgafreq above zero
-/////     //
-/////     double ref;         // reference voltage
-/////     double scale;       // scale coefficient to reference
-/////     //
-/////     bool use_negative;
-///// } adc_cfg_t;
-
 typedef struct host_t
 {
     char name[64];

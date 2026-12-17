@@ -1,4 +1,4 @@
-﻿/**
+/**
   \file   wits_packet.c
   \brief  Формирование пакетов WITS
 */

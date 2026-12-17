@@ -1,4 +1,4 @@
-﻿/**
+/**
     \file   main.c
     \author Aleksey Lekhtin
     \date   May 04, 2024

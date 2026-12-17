@@ -1,4 +1,4 @@
-﻿#ifndef ATLAS_WITS_H
+#ifndef ATLAS_WITS_H
 #define ATLAS_WITS_H
 
 #include <stdbool.h>

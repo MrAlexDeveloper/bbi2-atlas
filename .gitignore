@@ -25,6 +25,9 @@ Users*AppData*
 build/*
 build-Release/*
 build-Debug/*
+dist-Release/*
+dist-Debug/*
+
 workspace.xml
 .idea/workspace.xml
 

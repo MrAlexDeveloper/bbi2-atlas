@@ -1,4 +1,4 @@
-﻿/**
+/**
   \file   cfg.c
   \author Aleksey Lekhtin
   \brief  Config variables

@@ -1,4 +1,4 @@
-﻿/**
+/**
   \file   cmd.c
   \brief  The ESZ7 command server (non-blocking epoll)
 */
