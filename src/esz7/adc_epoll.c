@@ -30,20 +30,20 @@ static adc_epoll_t m_adc_epoll = {
 };
 
 //---------------------------------------------------------
-adc_epoll_t *adc_epoll()
+adc_epoll_t *adc_epoll(void)
 {
     return &m_adc_epoll;
 }
 
 //---------------------------------------------------------
-size_t adc_epoll_size()
+size_t adc_epoll_size(void)
 {
     return m_adc_epoll.size;
 }
 
 #if 0
 //---------------------------------------------------------
-void adc_epoll_close_use_lock()
+void adc_epoll_close_use_lock(void)
 {
     DBG_DEBUG("lock epl_mutex\n");
     pthread_mutex_lock(&epl_mutex);
@@ -124,7 +124,7 @@ bool adc_epoll_read_event_file(const adc_epoll_file_t *file)
 }
 
 //---------------------------------------------------------
-bool adc_epoll_write_event_files()
+bool adc_epoll_write_event_files(void)
 {
     bool ok = true;
     for (size_t i = 0; i < m_adc_epoll.size; i++) {
@@ -145,7 +145,7 @@ bool adc_epoll_write_event_files()
 }
 
 //---------------------------------------------------------
-bool adc_epoll_checkin()
+bool adc_epoll_checkin(void)
 {
     const bool ok = adc_epoll_open();
     adc_epoll_close();
@@ -156,7 +156,7 @@ bool adc_epoll_checkin()
 }
 
 //---------------------------------------------------------
-void adc_epoll_close()
+void adc_epoll_close(void)
 {
     // adc_epoll_write_event_files();
     for (size_t i = 0; i < m_adc_epoll.size; i++) {
@@ -175,7 +175,7 @@ void adc_epoll_close()
 }
 
 //---------------------------------------------------------
-bool adc_epoll_open()
+bool adc_epoll_open(void)
 {
     adc_epoll_close();
 

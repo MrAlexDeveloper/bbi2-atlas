@@ -21,6 +21,7 @@
 #include "adc_epoll.h"
 #include "atlas.h"
 #include "cfg.h"
+#include "cmd.h"
 #include "core.h"
 #include "dbg.h"
 #include "epoll_t.h"
@@ -29,7 +30,6 @@
 #include "sig.h"
 #include "utils.h"
 #include "wits.h"
-#include "wsa.h"
 
 enum ENUM_SHMKEY
 {
@@ -96,7 +96,7 @@ static int ensure_single_instance(void)
 }
 
 //---------------------------------------------------------
-static bool check_start_signature()
+static bool check_start_signature(void)
 {
     const int num = snprintf(NULL, 0, "%s/.ATLAS", cfg()->appdir);
     if (num <= 0) {
@@ -140,9 +140,7 @@ static bool main_get_environment(int ac, char *av[])
         return false;
     }
 
-    cfg_check_defaults();
     cfg_print_configuration();
-
     if (cfg()->test_mode == PRINT_CFG) {
         return false;
     }
@@ -209,7 +207,7 @@ static void main_services_stop(void)
     wits_close(m_app.epoll_fd);
     atlas_stop();
     heartbeat_thread_stop();
-    wsa_cleanup();
+    ///// wsa_cleanup();
 
     setup_server_signal_action(-1);
     set_general_signal_action();
@@ -254,15 +252,42 @@ int main(int ac, char *av[])
         return 3;
     }
 
-    wsa_startup();
+    char *failmsg = "-";
+    bool ok = true;
 
-    if (!heartbeat_run() ||
-        !atlas_run() ||
-        !wits_init(m_app.epoll_fd) ||
-        !core_cmd_init(m_app.epoll_fd) ||
-        !core_init(m_app.epoll_fd)) {
-        LOG(FATAL, "Failed to initialize services\n");
-        DBG_ERROR("Failed to initialize services\n");
+    if (ok) {
+        ok = heartbeat_run();
+        if (!ok) {
+            failmsg = "Failed to initialize Heartbeat service";
+        }
+    }
+    if (ok) {
+        ok = atlas_init();
+        if (!ok) {
+            failmsg = "Failed to initialize Atlas service";
+        }
+    }
+    if (ok) {
+        ok = wits_init(m_app.epoll_fd);
+        if (!ok) {
+            failmsg = "Failed to initialize WITS service";
+        }
+    }
+    if (ok) {
+        ok = core_cmd_init(m_app.epoll_fd);
+        if (!ok) {
+            failmsg = "Failed to initialize command service";
+        }
+    }
+    if (ok) {
+        ok = core_init(m_app.epoll_fd);
+        if (!ok) {
+            failmsg = "Failed to initialize core service";
+        }
+    }
+    if (!ok) {
+        LOG(FATAL, "%s\n\n", failmsg);
+        DBG_ERROR("%s\n\n", failmsg);
         main_services_stop();
         return 4;
     }
@@ -279,8 +304,8 @@ int main(int ac, char *av[])
             if (errno == EINTR) {
                 continue;
             }
-            LOG(ERROR, "epoll_wait error: %s\n", strerror(errno));
-            DBG_ERROR("epoll_wait error: %s\n", strerror(errno));
+            LOG(ERROR, "ERROR: An error occurred while waiting for events (%s)\n", strerror(errno));
+            DBG_ERROR("ERROR: epoll_wait error: %s\n", strerror(errno));
             break;
         }
 
@@ -295,9 +320,8 @@ int main(int ac, char *av[])
         }
     }
 
-    DBG_INFO("=== finishing ===\n");
     LOG(INFO, "System finished\n\n");
     main_services_stop();
-    DBG_INFO("=== exited ===\n");
+    DBG_INFO("=== finished ===\n");
     return 0;
 }

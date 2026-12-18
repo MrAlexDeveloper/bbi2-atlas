@@ -15,47 +15,19 @@
 #include <unistd.h>
 
 #include "cfg.h"
+#include "cmd.h"
+#include "cmd_t.h"
 #include "cmd_pkt.h"
-#include "core.h"
 #include "dbg.h"
 #include "epoll_t.h"
 #include "log.h"
 #include "socket.h"
 
-#define CMD_MAX_CLIENTS 16
-#define CMD_BUF_SIZE    (MAX_PCKT_SIZE * 2)
-
-typedef struct cmd_client_t
-{
-    epoll_source_t epol;
-    int fd;
-    int epoll_fd;
-    struct cmd_client_t *next;
-    struct cmd_client_t *prev;
-
-    char rx_buf[CMD_BUF_SIZE];
-    size_t rx_len;
-
-    char tx_buf[CMD_BUF_SIZE];
-    size_t tx_len;
-    size_t tx_beg;
-} cmd_client_t;
-
-typedef struct cmd_srv_t
-{
-    epoll_source_t epol;
-    int listen_fd;
-    int epoll_fd;
-    int port;
-    cmd_client_t *clients;
-    int total_clients;
-} cmd_srv_t;
-
 static cmd_srv_t m_cmd_srv = {
         .listen_fd = -1,
         .epoll_fd = -1,
         .port = DEF_CMD_PORT,
-        .clients = NULL,
+        .clients = 0,
         .total_clients = 0,
 };
 
@@ -155,7 +127,7 @@ static bool cmd_queue_response(cmd_client_t *cli, cmd_pkt_t *resp)
 static cmd_pkt_t *command_processing(const char *bytes, size_t nbytes)
 {
     char errmsg[256] = {0};
-    cmd_pkt_t *packet = (cmd_pkt_t *) bytes;
+    const cmd_pkt_t *packet = (cmd_pkt_t *) bytes;
     cmd_pkt_dbg_print(packet);
 
     if (!cmd_pkt_check(bytes, nbytes, errmsg, sizeof(errmsg))) {
@@ -227,7 +199,7 @@ static bool cmd_process_rx_stream(cmd_client_t *cli)
             return false;
         }
 
-        const size_t total_pkt_sz = fix_sz + (size_t) pkt_copy.header.data_len;
+        const size_t total_pkt_sz = fix_sz + pkt_copy.header.data_len;
         if (total_pkt_sz > MAX_PCKT_SIZE) {
             LOG(ERROR, "CMD PACKET too large (%zu > %d) from fd:%d\n", total_pkt_sz, MAX_PCKT_SIZE, cli->fd);
             return false;
@@ -387,10 +359,9 @@ void core_cmd_close(int epoll_fd)
 }
 
 //---------------------------------------------------------
-bool core_cmd_init(int epoll_fd)
+bool core_cmd_init(const int epoll_fd)
 {
     m_cmd_srv.port = cfg()->cmd_port;
-    m_cmd_srv.epoll_fd = epoll_fd;
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) {
         LOG(ERROR, "cmd socket() failed: %s\n", strerror(errno));
@@ -415,7 +386,7 @@ bool core_cmd_init(int epoll_fd)
         return false;
     }
     m_cmd_srv.listen_fd = fd;
-    m_cmd_srv.epol.on_event = on_cmd_accept_event;
+    m_cmd_srv.epoll_fd = epoll_fd;
     struct epoll_event ev = {
             .events = EPOLLIN | EPOLLET,
             .data.ptr = &m_cmd_srv,
@@ -425,6 +396,8 @@ bool core_cmd_init(int epoll_fd)
         core_cmd_close(epoll_fd);
         return false;
     }
+
+    m_cmd_srv.epol.on_event = on_cmd_accept_event;
     LOG(INFO, "Command server listening on port %d\n", m_cmd_srv.port);
     DBG_INFO("Command server started on port %d\n", m_cmd_srv.port);
     return true;

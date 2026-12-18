@@ -9,7 +9,6 @@
 #include <fcntl.h>
 #include <netinet/tcp.h>
 #include <pthread.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -17,7 +16,30 @@
 #include "dbg.h"
 #include "log.h"
 #include "socket.h"
-#include "wsa.h"
+///// #include "wsa.h"
+
+//-----------------------------------------------------------
+const char *socket_strerror(const int err)
+{
+#ifdef __linux__
+    if (err == 0) {
+        return "no error";
+    }
+    return strerror(err);
+#endif
+}
+
+//---------------------------------------------------------
+int set_socket_errno(socket_t *sock)
+{
+#ifdef __linux__
+    sock->err = errno;
+#endif
+#ifdef _WIN32
+    sock->err = WSAGetLastError();
+#endif
+    return sock->err;
+}
 
 //-----------------------------------------------------------
 void socket_set_nonblocking(const int fd)

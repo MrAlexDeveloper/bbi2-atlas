@@ -399,7 +399,7 @@ void wits_close(int epoll_fd)
 }
 
 //---------------------------------------------------------
-bool wits_init(int epoll_fd)
+bool wits_init(const int epoll_fd)
 {
     wits_read_config();
     if (m_wits.config.port == 0) {
@@ -407,7 +407,6 @@ bool wits_init(int epoll_fd)
         DBG_INFO("Wits port is zero - start canceled\n");
         return true;
     }
-    m_wits.epoll_fd = epoll_fd;
     wits_packet_init();
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) {
@@ -433,16 +432,18 @@ bool wits_init(int epoll_fd)
         return false;
     }
     m_wits.listen_fd = fd;
-    m_wits.epol.on_event = on_wits_accept_event;
+    m_wits.epoll_fd = epoll_fd;
     struct epoll_event ev = {
-            .events = EPOLLIN | EPOLLET,
-            .data.ptr = &m_wits,
-    };
+        .events = EPOLLIN | EPOLLET,
+        .data.ptr = &m_wits,
+};
     if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, fd, &ev) < 0) {
         LOG(ERROR, "WITS epoll_ctl(ADD) failed: %s\n", strerror(errno));
         wits_close(epoll_fd);
         return false;
     }
+    m_wits.epol.on_event = on_wits_accept_event;
+
     LOG(INFO, "WITS server started on port %u\n", m_wits.config.port);
     DBG_INFO("WITS server started on port %u\n", m_wits.config.port);
     return true;

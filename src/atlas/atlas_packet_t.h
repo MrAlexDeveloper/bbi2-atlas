@@ -17,18 +17,18 @@
 typedef struct __attribute__((packed, aligned(1))) rtp_hdr_t
 {
     // The first octet
-    uint16_t bits;                  // ver/pad/ext/cc/mark/payload type
-    uint16_t seqnum;                // sequence number
+    uint16_t bits;      // ver/pad/ext/cc/mark/payload type
+    uint16_t seqnum;    // sequence number
     // The second octet
-    uint32_t timerange;             // ms
+    uint32_t timerange; // ms
     // The third octet
-    uint32_t SSRC;                  // synchronization source
+    uint32_t SSRC;      // synchronization source
 } rtp_fixed_part_t;
 
 typedef struct __attribute__((packed, aligned(2))) ext_hdr_t
 {
-    uint16_t implementation: 16;
-    uint16_t total_recs: 16;
+    uint16_t implementation : 16;
+    uint16_t total_recs : 16;
 } ext_hdr_t;
 
 typedef struct rtp_t
@@ -40,11 +40,14 @@ typedef struct rtp_t
     uint32_t *ext_data;
 } rtp_t;
 
-typedef union __attribute__((packed, aligned(4))) misc_t {
-    struct {
-        uint32_t proto_ver:2;
-        uint32_t unused:30;
+typedef union __attribute__((packed, aligned(4))) misc_t
+{
+    struct
+    {
+        uint32_t proto_ver : 2;
+        uint32_t unused : 30;
     } bits;
+
     uint32_t dword;
 } misc_t;
 

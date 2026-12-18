@@ -32,6 +32,7 @@ static cfg_t m_cfg = {
         // --- ATLAS ---
         .serno = DEF_ATLAS_SERNO,
         .atlas_proto_ver = 0,
+        .total_channels = 2,
 
         .esz7_dev.fpgafreq = 100000000,
         .esz7_dev.reg_mode0 = MODE0_DEF,
@@ -168,9 +169,14 @@ void cfg_check_defaults(void)
     }
     m_cfg.atlas_timeshift = 0;
 
-    if (!m_cfg.rawfname[0]) {
-        strncpy(m_cfg.rawfname, "obj.raw", sizeof(m_cfg.rawfname) - 1);
+    cfg()->total_channels = 2; // Pressure channel №1' + Weight channel (Weight sending last in queue)
+    if (cfg()->atlas_proto_ver == 1) {
+        cfg()->total_channels = 3; // add Pressure №2
     }
+    if (cfg()->atlas_proto_ver == 2) {
+        cfg()->total_channels = 4; // add spare 4th channel
+    }
+
     if (debug_level < 0) {
         debug_level = 0;
     }
@@ -366,7 +372,7 @@ static bool cfg_create_default_adc_cfg(const char *fname)
 static void cfg_parse_params_for_adc(const char *param, const char *str)
 {
     if (strcasecmp(param, "fpgafreq") == 0) {
-        uint32_t val = (uint32_t)strtoul(str, NULL, 10);
+        uint32_t val = (uint32_t) strtoul(str, NULL, 10);
         m_cfg.esz7_dev.fpgafreq = val;
     } else if (strcasecmp(param, "reg_mode0") == 0) {
         m_cfg.esz7_dev.reg_mode0 = (uint8_t) strtoul(str, NULL, 16);
@@ -520,5 +526,6 @@ bool cfg_read(void)
     cfg_read_work_status(m_cfg.sts_fname);
 
     cfg_read_serial_number();
+    cfg_check_defaults();
     return true;
 }

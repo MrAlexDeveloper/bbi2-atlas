@@ -52,7 +52,9 @@ endif ()
 
 include(src.cmake)
 
-add_executable(${EXE} ${SOURCES})
+add_executable(${EXE} ${SOURCES}
+        src/core/cmd_t.h
+        src/core/cmd.h)
 
 if (WIN32)
     message(STATUS "add win lib")

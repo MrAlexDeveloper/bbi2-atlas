@@ -72,8 +72,8 @@ set(SOURCES
         src/misc/hwclock.h
         src/misc/utils.c
         src/misc/utils.h
-        src/misc/wsa.c
-        src/misc/wsa.h
+        #src/misc/wsa.c
+        #src/misc/wsa.h
 
         src/core/core.c
         src/core/core.h

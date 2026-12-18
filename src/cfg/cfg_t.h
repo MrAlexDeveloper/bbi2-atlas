@@ -49,7 +49,6 @@ typedef struct cfg_t
     char locale[64];   // en_US ru_RU ...
     char lang_cli[64]; // en ru
     char lang_srv[64]; // en ru
-    char rawfname[256];
     char sts_fname[512];
     int test_channel;
     int do_dump;
@@ -68,6 +67,7 @@ typedef struct cfg_t
     host_t atlas_host[3];
     int atlas_timeshift;
     int atlas_proto_ver;
+    int total_channels;
 
     int dpt_delay;        // Dual Pressure Transducer
     bool swap_channels12; // some hardware conditions (C# decoder)

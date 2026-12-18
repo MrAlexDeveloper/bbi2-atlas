@@ -12,10 +12,9 @@
 #include "dbg.h"
 #include "socket.h"
 #include "log.h"
-#include "wsa.h"
 
 //---------------------------------------------------------
-bool atlas_open_udp_socket()
+bool atlas_open_udp_socket(void)
 {
     bool ok;
     for (size_t i = 0; i < atlas()->host_total; i++) {
@@ -51,7 +50,7 @@ bool atlas_open_udp_socket()
 }
 
 /*---------------------------------------------------------*/
-void atlas_socket_close()
+void atlas_socket_close(void)
 {
     DBG_VERBOSE("+\n");
     for (size_t i = 0; i < atlas()->host_total; i++) {
@@ -62,7 +61,7 @@ void atlas_socket_close()
 }
 
 /*---------------------------------------------------------*/
-bool atlas_socket_send()
+bool atlas_socket_send(void)
 {
     const char *bytes = atlas()->packet.bytes;
     const int nbytes = atlas()->packet.nbytes;

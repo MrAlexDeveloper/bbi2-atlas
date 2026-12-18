@@ -40,7 +40,7 @@ atlas_t *atlas(void)
 }
 
 /*---------------------------------------------------------*/
-bool atlas_run(void)
+bool atlas_init(void)
 {
     m_atlas.host_total = sizeof(m_atlas.host) / sizeof(m_atlas.host[0]);
     const host_t *cfg_hosts = cfg()->atlas_host;
@@ -151,6 +151,44 @@ static bool open_telemetry(void)
 }
 
 //---------------------------------------------------------
+static const char *channel_name(const int ch)
+{
+    const char *channel_name = "chx";
+    if (cfg()->total_channels == 2) {
+        if (ch == 0) {
+            channel_name = "ps1";
+        } else if (ch == 1) {
+            channel_name = "hkld";
+        } else if (ch == 2) {
+            channel_name = "ch3";
+        } else if (ch == 3) {
+            channel_name = "ch4";
+        }
+    } else if (cfg()->total_channels == 3) {
+        if (ch == 0) {
+            channel_name = "ps1";
+        } else if (ch == 1) {
+            channel_name = "ps2";
+        } else if (ch == 2) {
+            channel_name = "hkld";
+        } else if (ch == 3) {
+            channel_name = "ch4";
+        }
+    } else if (cfg()->total_channels == 4) {
+        if (ch == 0) {
+            channel_name = "ps1";
+        } else if (ch == 1) {
+            channel_name = "ps2";
+        } else if (ch == 2) {
+            channel_name = "ch3";
+        } else if (ch == 3) {
+            channel_name = "hkld";
+        }
+    }
+    return channel_name;
+}
+
+//---------------------------------------------------------
 void write_telemetry(void)
 {
     if (!open_telemetry()) {
@@ -161,12 +199,14 @@ void write_telemetry(void)
     size_t offset = 0;
     int written;
 
-    for (size_t ch = 0; ch < 4; ch++) {
+    for (int ch = 0; ch < 4; ch++) {
+        const char *ch_name = channel_name(ch);
+
         if (offset >= sizeof(buf)) {
             break;
         }
 
-        written = snprintf(buf + offset, sizeof(buf) - offset, "ch%zu: ", ch + 1);
+        written = snprintf(buf + offset, sizeof(buf) - offset, "%s: ", ch_name);
         if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
             break;
         }
@@ -184,10 +224,10 @@ void write_telemetry(void)
         }
 
         written = snprintf(buf + offset, sizeof(buf) - offset,
-                           "ch%zu_avg: %06X num\n"
-                           "ch%zu_avg_v: %.6f V\n",
-                           ch + 1, core()->data.values[ch].avrg,
-                           ch + 1, core()->data.values[ch].avrg_volt);
+                           "%s_avg: %06X num\n"
+                           "%s_avg_v: %.6f V\n",
+                           ch_name, core()->data.values[ch].avrg,
+                           ch_name, core()->data.values[ch].avrg_volt);
         if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
             break;
         }
@@ -197,10 +237,14 @@ void write_telemetry(void)
     written = snprintf(buf + offset, sizeof(buf) - offset,
                        "enc1: %" PRId32 " cnt\n"
                        "enc2: %" PRId32 " cnt\n"
+                       "proto_ver: %d\n"
+                       "channels: %d\n"
                        "adc_ref: %0.2f v\n"
                        "adc_scale: %.16f v/bit\n",
                        core()->data.encoder1,
                        core()->data.encoder2,
+                       cfg()->atlas_proto_ver,
+                       cfg()->total_channels,
                        cfg()->esz7_dev.ref,
                        cfg()->esz7_dev.scale);
     if (written > 0 && (size_t) written < sizeof(buf) - offset) {

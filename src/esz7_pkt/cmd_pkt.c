@@ -1,26 +1,18 @@
 /**
-  \file   packet.c
+  \file   cmd_pkt.c
   \author Aleksey Lekhtin
   \date   April 1, 2024
   \brief  The packet content
   */
 
 #include <assert.h>
+#include <ctype.h>
 #include <malloc.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <string.h>
 
-#ifdef __linux__
-
-#include <ctype.h>
-#include <netinet/in.h>
-
-#endif
-
-#ifdef _WIN32
-#include <winsock.h>
-#endif
-
+#include "cmd_t.h"
 #include "dbg.h"
 #include "cmd_pkt.h"
 #include "log.h"
@@ -34,7 +26,7 @@
 cmd_pkt_t *cmd_pkt_clone(const cmd_pkt_t *packet)
 {
     uint32_t packetsize = packet->header.pckt_size;
-    cmd_pkt_t *pkt = (cmd_pkt_t *) malloc(packetsize);
+    cmd_pkt_t *pkt = malloc(packetsize);
     assert(pkt != NULL);
     memcpy(pkt, packet, packetsize);
     return pkt;
@@ -245,7 +237,7 @@ void cmd_pkt_dbg_print(const cmd_pkt_t *packet)
     size_t pktsize = packet->header.pckt_size;
     const char *pkt = cmd_pkt_ptr(packet);
     if (!pkt) {
-        DBG_VERBOSE("just no pkt\n");
+        DBG_DEBUG("just no pkt\n");
         return;
     }
 

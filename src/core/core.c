@@ -21,10 +21,10 @@
 #include "wits.h"
 
 static core_t m_core = {
-    .initialized = false,
-    .npnts       = MAX_NPNTS,
-    .cur_bundle  = -1,
-    .data.max_npnts = MAX_NPNTS,
+        .initialized = false,
+        .npnts = MAX_NPNTS,
+        .cur_bundle = -1,
+        .data.max_npnts = MAX_NPNTS,
 };
 
 //---------------------------------------------------------
@@ -36,11 +36,11 @@ core_t *core(void)
 //---------------------------------------------------------
 static void bram_read_u64(uint64_t *restrict dst, const volatile uint64_t *restrict src, const size_t count)
 {
-    const volatile uint32_t *restrict s32 = (const volatile uint32_t *)src;
-    uint32_t *restrict d32 = (uint32_t *)dst;
+    const volatile uint32_t *restrict s32 = (const volatile uint32_t *) src;
+    uint32_t *restrict d32 = (uint32_t *) dst;
 
     for (size_t i = 0; i < count; i++) {
-        d32[2 * i]     = s32[2 * i];
+        d32[2 * i] = s32[2 * i];
         d32[2 * i + 1] = s32[2 * i + 1];
     }
 }
@@ -48,10 +48,10 @@ static void bram_read_u64(uint64_t *restrict dst, const volatile uint64_t *restr
 //---------------------------------------------------------
 static int32_t decode_adc_word(const uint64_t v, const int32_t last_valid)
 {
-    if (((uint32_t)v & 0x00FFFFFFU) != 0x00065512U) {
+    if (((uint32_t) v & 0x00FFFFFFU) != 0x00065512U) {
         return last_valid;
     }
-    int32_t val = ((int32_t)__builtin_bswap32((uint32_t)(v >> 32U))) >> 8;
+    int32_t val = ((int32_t) __builtin_bswap32((uint32_t) (v >> 32U))) >> 8;
     if (!cfg()->use_negative && val < 0) {
         val = 0;
     }
@@ -69,7 +69,7 @@ static void read_data_from_bram(const int channel, const int bundle_num)
 
     uint64_t local_recs[SRAM_MAX_RECS] __attribute__((aligned(8)));
     const volatile uint64_t *restrict bram_src =
-        (const volatile uint64_t *)sram_mem(channel)->bundle[bundle_num].recs;
+            (const volatile uint64_t *) sram_mem(channel)->bundle[bundle_num].recs;
 
     bram_read_u64(local_recs, bram_src, npnts);
 
@@ -86,7 +86,7 @@ static void read_data_from_bram(const int channel, const int bundle_num)
     if (delay_active) {
         const uint16_t dt_ms = 1000 / npnts;
         if (dt_ms > 0) {
-            shifts = (uint16_t)(cfg()->dpt_delay / dt_ms);
+            shifts = (uint16_t) (cfg()->dpt_delay / dt_ms);
             if (shifts >= npnts) {
                 shifts = npnts - 1;
             }
@@ -126,25 +126,25 @@ static void read_data_from_bram(const int channel, const int bundle_num)
     pnts->has_prev = delay_active;
     pnts->last_valid = last_valid;
     pnts->sum = sum;
-    pnts->avrg = (int32_t)(sum / npnts);
-    pnts->avrg_volt = (float)pnts->avrg * cfg()->esz7_dev.scale;
+    pnts->avrg = (int32_t) (sum / npnts);
+    pnts->avrg_volt = (float) pnts->avrg * cfg()->esz7_dev.scale;
 }
 
 //---------------------------------------------------------
 static void get_hookload(void)
 {
-    int idx = 1; // proto_ver == 0: ch1, ch2 (ps1, hkld)
-    if (cfg()->atlas_proto_ver == 1) {
-        idx = 2; // proto_ver == 1: ch1, ch2, ch3 (ps1, ps2, hkld)
-    } else if (cfg()->atlas_proto_ver == 2) {
-        idx = 3; // proto_ver == 2: ch1, ch2, ch3, ch4 (ps1, ps2, ch4, hkld)
+    int idx = 1; // proto_ver == 0, total_channels == 2 -> ch1, ch2 (ps1, hkld)
+    if (cfg()->total_channels == 3) {
+        idx = 2; // proto_ver == 1, total_channels == 3 -> ch1, ch2, ch3 (ps1, ps2, hkld)
+    } else if (cfg()->total_channels == 4) {
+        idx = 3; // proto_ver == 2, total_channels == 4 -> ch1, ch2, ch3, ch4 (ps1, ps2, ch4, hkld)
     }
 
     m_core.data.HKLD24bit = m_core.data.values[idx].avrg;
     if (m_core.data.HKLD24bit < 0) {
         m_core.data.HKLD24bit = 0;
     }
-    m_core.data.HKLD16bit = (int16_t)((uint32_t)m_core.data.HKLD24bit >> 8u);
+    m_core.data.HKLD16bit = (int16_t) ((uint32_t) m_core.data.HKLD24bit >> 8u);
 }
 
 //---------------------------------------------------------
@@ -166,7 +166,7 @@ static void on_adc_event(app_ctx_t *app, const struct epoll_event *event)
         return;
     }
 
-    // sysfs_notify() штатно выставляет EPOLLPRI | EPOLLERR; ошибкой считаем EPOLLHUP или чистый EPOLLERR
+    // sysfs_notify() routinely sets EPOLLPRI | EPOLLERR; we consider EPOLLHUP or a bare EPOLLERR to be an error.
     if ((event->events & EPOLLHUP) ||
         ((event->events & EPOLLERR) && !(event->events & EPOLLPRI))) {
         LOG(CRITICAL, "Fatal epoll event 0x%X on ADC channel %d (fd:%d)\n", event->events, ch, file->fd);
@@ -185,7 +185,7 @@ static void on_adc_event(app_ctx_t *app, const struct epoll_event *event)
         return;
     }
 
-    const uint8_t ch_bit = (uint8_t)(1u << (ch - 1));
+    const uint8_t ch_bit = (uint8_t) (1u << (ch - 1));
     const int bundle = sram_get_ready_bundle_num(ch);
     if (bundle >= 0) {
         if (m_core.cur_bundle != -1 && m_core.cur_bundle != bundle) {
@@ -195,7 +195,7 @@ static void on_adc_event(app_ctx_t *app, const struct epoll_event *event)
             m_core.cur_bundle = -1;
         }
         if (m_core.cur_bundle == -1) {
-            m_core.cur_bundle = (int8_t)bundle;
+            m_core.cur_bundle = (int8_t) bundle;
         }
 
         read_data_from_bram(ch, bundle);
@@ -218,7 +218,7 @@ static void on_adc_event(app_ctx_t *app, const struct epoll_event *event)
 }
 
 //---------------------------------------------------------
-void core_close(int epoll_fd)
+void core_close(const int epoll_fd)
 {
     if (epoll_fd >= 0) {
         for (size_t i = 0; i < adc_epoll_size(); i++) {
@@ -234,7 +234,7 @@ void core_close(int epoll_fd)
 }
 
 //---------------------------------------------------------
-bool core_init(int epoll_fd)
+bool core_init(const int epoll_fd)
 {
     m_core.npnts = MAX_NPNTS;
     m_core.got_channels = 0;
@@ -258,8 +258,8 @@ bool core_init(int epoll_fd)
 
     for (size_t i = 0; i < adc_epoll_size(); i++) {
         struct epoll_event ev = {
-            .events   = EPOLLPRI | EPOLLERR,
-            .data.ptr = &adc_epoll()->file[i],
+                .events = EPOLLPRI | EPOLLERR,
+                .data.ptr = &adc_epoll()->file[i],
         };
         if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, adc_epoll()->file[i].fd, &ev) < 0) {
             LOG(ERROR, "epoll_ctl(ADD adc[%zu]) failed: %s\n", i, strerror(errno));

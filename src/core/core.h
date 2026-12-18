@@ -14,8 +14,4 @@ core_t *core(void);
 bool core_init(int epoll_fd);
 void core_close(int epoll_fd);
 
-bool core_cmd_init(int epoll_fd);
-void core_cmd_close(int epoll_fd);
-
 #endif // CORE__H
-

@@ -1,5 +1,5 @@
 /**
-  \file   cmd_pkt_clone.h
+  \file   cmd_pkt.h
   \author Aleksey Lekhtin
   \date   Jan 27, 2025
   \brief  The packet content
@@ -10,10 +10,6 @@
 #include <stdbool.h>
 
 #include "cmd_pkt_t.h"
-
-enum {
-    MAX_PCKT_SIZE = 1024
-};
 
 #ifdef __cplusplus
 extern "C" {

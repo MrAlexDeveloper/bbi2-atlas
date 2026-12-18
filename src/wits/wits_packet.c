@@ -13,27 +13,6 @@
 #include "wits.h"
 
 //---------------------------------------------------------
-void wits_packet_init(void)
-{
-    wits_packet_free();
-    wits()->packet.nbytes = 0;
-    wits()->seqnum = 0;
-    wits()->tm = clock_get_local_time(&wits()->timestamp);
-}
-
-//---------------------------------------------------------
-void wits_packet_free(void)
-{
-    DBG_VERBOSE("+\n");
-    if (wits()->packet.bytes) {
-        free(wits()->packet.bytes);
-    }
-    wits()->packet.bytes = NULL;
-    wits()->packet.nbytes = 0;
-    wits()->packet.nmem = 0;
-}
-
-//---------------------------------------------------------
 static int find_cfg_item(const WITS_REC_ITEM item)
 {
     for (int i = 0; i < wits()->config.nrecs; i++) {
@@ -122,4 +101,25 @@ void wits_create_packet(void)
     wits()->seqnum++;
     wits()->packet.nbytes = make_wits_record(wits()->packet.bytes, wits()->packet.nmem);
     DBG_DEBUG("created %d bytes message\n", wits()->packet.nbytes);
+}
+
+//---------------------------------------------------------
+void wits_packet_free(void)
+{
+    DBG_VERBOSE("+\n");
+    if (wits()->packet.bytes) {
+        free(wits()->packet.bytes);
+    }
+    wits()->packet.bytes = NULL;
+    wits()->packet.nbytes = 0;
+    wits()->packet.nmem = 0;
+}
+
+//---------------------------------------------------------
+void wits_packet_init(void)
+{
+    wits_packet_free();
+    wits()->packet.nbytes = 0;
+    wits()->seqnum = 0;
+    wits()->tm = clock_get_local_time(&wits()->timestamp);
 }

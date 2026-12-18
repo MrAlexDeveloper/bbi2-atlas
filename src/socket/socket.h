@@ -22,7 +22,8 @@ int  socket_recv(socket_t *sock, char *buf, int buflen);
 int  socket_send(socket_t *sock, const char *data, size_t datalen);
 const char *socket_type(int type);
 const char *socket_proto(int proto);
-
+const char *socket_strerror(int err);
+int set_socket_errno(socket_t *sock);
 void socket_set_nonblocking(int fd);
 void socket_set_tcp_options(int fd);
 

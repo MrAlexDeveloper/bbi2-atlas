@@ -13,7 +13,7 @@
 #include "atlas_t.h"
 
 atlas_t *atlas();
-bool atlas_run();
+bool atlas_init();
 void atlas_stop();
 void atlas_data_send();
 void write_telemetry();

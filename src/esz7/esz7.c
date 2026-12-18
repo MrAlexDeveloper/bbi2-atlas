@@ -4,26 +4,31 @@
 #include "esz7_dev.h"
 #include "sram.h"
 
+//---------------------------------------------------------
 bool esz7_adc_stop(void)
 {
     return esz7_dev_adc_stop();
 }
 
+//---------------------------------------------------------
 bool esz7_adc_start(void)
 {
     return esz7_dev_adc_start();
 }
 
+//---------------------------------------------------------
 bool esz7_adc_start_mask(const uint8_t channels)
 {
     return esz7_dev_adc_start_mask(channels);
 }
 
+//---------------------------------------------------------
 void esz7_close(void)
 {
     esz7_dev_unmemmap();
 }
 
+//---------------------------------------------------------
 bool esz7_open(const uint16_t npnts)
 {
     esz7_dev_cfg()->npnts = npnts;
@@ -52,4 +57,3 @@ bool esz7_open(const uint16_t npnts)
 
     return true;
 }
-
