@@ -48,12 +48,12 @@ set(SOURCES
         src/esz7/adc_sysfs_t.h
         src/esz7/adc_sysfs.h
         src/esz7/adc_sysfs.c
-        src/esz7/esz7.h
-        src/esz7/esz7.c
 
         src/esz7/hw/adc_t.h
         src/esz7/hw/adc.h
         src/esz7/hw/adc.c
+        src/esz7/hw/esz7.h
+        src/esz7/hw/esz7.c
         src/esz7/hw/esz7_dev_t.h
         src/esz7/hw/crc_ads125h01.h
         src/esz7/hw/crc_ads125h01.c
