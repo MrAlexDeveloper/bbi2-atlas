@@ -6,8 +6,10 @@
 
 wits_t *wits(void);
 
-bool wits_init(int epoll_fd);
-void wits_close(int epoll_fd);
+bool wits_init(void);
+void wits_close(void);
+bool wits_epoll_registration(void);
+bool wits_epoll_deregistration(void);
 
 void wits_packet_init(void);
 void wits_packet_free(void);

@@ -39,7 +39,7 @@ static bool esz7_dev_memmap_regs()
         close(memfd);
         return false;
     }
-    DBG_DEBUG("%p mapped to %p, /dev/mem fd:%d\n", (void *) ESZ7_ADDR, mem_map, memfd);
+    DBG_TRACE("%p mapped to %p, /dev/mem fd:%d\n", (void *) ESZ7_ADDR, mem_map, memfd);
     esz7_dev_cfg()->mem.reg_mem_map = mem_map;
     close(memfd);
     esz7_dev_setup_registers_address(esz7_dev_cfg()->mem.reg_mem_map);
@@ -113,7 +113,7 @@ static bool esz7_dev_memmap_sram(void)
         }
 
         esz7_dev_cfg()->mem.sram_map[i] = mem_map;
-        DBG_DEBUG("0x%X mapped to %p\n", (uint32_t)phys_addr, mem_map);
+        DBG_TRACE("0x%X mapped to %p\n", (uint32_t)phys_addr, mem_map);
     }
     close(mem_fd);
     sram_setup_reg_addr(&esz7_dev_cfg()->mem);

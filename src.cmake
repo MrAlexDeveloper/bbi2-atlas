@@ -2,11 +2,11 @@ include_directories(
         src
         src/atlas
         src/cfg
-        src/core
+        src/cmd
         src/dbg
+        src/epoll
         src/esz7
         src/esz7/hw
-        src/esz7_pkt
         src/heartbeat
         src/misc
         src/sig
@@ -31,9 +31,23 @@ set(SOURCES
         src/cfg/cfg.h
         src/cfg/cfg_t.h
 
-        src/esz7/adc_epoll_t.h
-        src/esz7/adc_epoll.h
-        src/esz7/adc_epoll.c
+        src/cmd/cmdsrv.c
+        src/cmd/cmdsrv.h
+        src/cmd/cmd_pkt.c
+        src/cmd/cmd_pkt.h
+        src/cmd/cmd_pkt_t.h
+        src/cmd/cmdsrv_t.h
+
+        src/epoll/epol.h
+        src/epoll/epol.c
+        src/epoll/epol_t.h
+
+        src/esz7/adc_ctx_t.h
+        src/esz7/adc_ctx.h
+        src/esz7/adc_ctx.c
+        src/esz7/adc_sysfs_t.h
+        src/esz7/adc_sysfs.h
+        src/esz7/adc_sysfs.c
         src/esz7/esz7.h
         src/esz7/esz7.c
 
@@ -56,10 +70,6 @@ set(SOURCES
         src/esz7/hw/sram_dump.c
         src/esz7/hw/sram_dump.h
 
-        src/esz7_pkt/cmd_pkt.c
-        src/esz7_pkt/cmd_pkt.h
-        src/esz7_pkt/cmd_pkt_t.h
-
         src/dbg/dbg.c
         src/dbg/dbg.h
         src/dbg/log.h
@@ -72,12 +82,8 @@ set(SOURCES
         src/misc/hwclock.h
         src/misc/utils.c
         src/misc/utils.h
-        #src/misc/wsa.c
-        #src/misc/wsa.h
-
-        src/core/core.c
-        src/core/core.h
-        src/core/cmd.c
+        src/misc/hexdump.h
+        src/misc/hexdump.c
 
         src/sig/sig.c
         src/sig/sig.h

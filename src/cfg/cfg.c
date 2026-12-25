@@ -17,7 +17,11 @@
 #include "adc.h"
 #include "atlas.h"
 #include "cfg.h"
+
+#include <sys/param.h>
+
 #include "dbg.h"
+#include "log.h"
 #include "utils.h"
 
 static cfg_t m_cfg = {
@@ -32,7 +36,10 @@ static cfg_t m_cfg = {
         // --- ATLAS ---
         .serno = DEF_ATLAS_SERNO,
         .atlas_proto_ver = 0,
-        .total_channels = 2,
+        .total_ps_sensors = 0,
+        .press1_chnum = -1,
+        .press2_chnum = -1,
+        .hkld_chnum = -1,
 
         .esz7_dev.fpgafreq = 100000000,
         .esz7_dev.reg_mode0 = MODE0_DEF,
@@ -66,7 +73,7 @@ static void usage(char *av[])
 }
 
 //---------------------------------------------------------
-void parse_help_args(int ac, char *av[])
+void parse_help_options(int ac, char *av[])
 {
     for (int i = 1; i < ac; ++i) {
         if (strcasecmp(av[i], "-v") == 0 ||
@@ -87,7 +94,7 @@ void parse_help_args(int ac, char *av[])
 }
 
 //---------------------------------------------------------
-bool cfg_parse_args(const int ac, char *av[])
+bool parse_options(const int ac, char *av[])
 {
     for (int i = 1; i < ac; ++i) {
         if (strncasecmp(av[i], "-d", 2) == 0) {
@@ -102,7 +109,9 @@ bool cfg_parse_args(const int ac, char *av[])
         } else if (strncasecmp(av[i], "-t", 2) == 0) {
             m_cfg.test_mode = PRINT_CFG;
         } else {
-            printf("\n\n%s - unknown argument\n\n", av[i]);
+            const char *msg = "unknown argument";
+            DBG_FATAL("\n%s: '%s'\n\n", msg, av[i]);
+            LOG(FATAL, "%s: '%s'\n\n", msg, av[i]);
             return false;
         }
     }
@@ -169,12 +178,14 @@ void cfg_check_defaults(void)
     }
     m_cfg.atlas_timeshift = 0;
 
-    cfg()->total_channels = 2; // Pressure channel №1' + Weight channel (Weight sending last in queue)
-    if (cfg()->atlas_proto_ver == 1) {
-        cfg()->total_channels = 3; // add Pressure №2
-    }
-    if (cfg()->atlas_proto_ver == 2) {
-        cfg()->total_channels = 4; // add spare 4th channel
+    if (cfg()->total_ps_sensors == 1) {
+        cfg()->atlas_proto_ver = 0;
+    } else if (cfg()->total_ps_sensors == 2) {
+        cfg()->atlas_proto_ver = 1;
+    } else {
+        m_cfg.press1_chnum = 1;
+        cfg()->total_ps_sensors = 1;
+        cfg()->atlas_proto_ver = 0;
     }
 
     if (debug_level < 0) {
@@ -199,6 +210,10 @@ void cfg_print_configuration(void)
     DBG_DEBUG("cfg.scale:             %0.16f\n", m_cfg.esz7_dev.scale);
     DBG_DEBUG("cfg.use_negative:      %d\n", m_cfg.use_negative);
     DBG_DEBUG("telemetry dir:         %s/\n", m_cfg.telemetry_dir);
+    DBG_DEBUG("cfg.proto_ver:         %d\n", m_cfg.proto_ver);
+    DBG_DEBUG("cfg.press1_chnum:      %d\n", m_cfg.press1_chnum);
+    DBG_DEBUG("cfg.press2_chnum:      %d\n", m_cfg.press2_chnum);
+    DBG_DEBUG("cfg.hkld_chnum:        %d\n", m_cfg.hkld_chnum);
 }
 
 //---------------------------------------------------------
@@ -423,10 +438,13 @@ static void cfg_parse_main_params(const char *param, const char *str)
 {
     if (strcasecmp(param, "lang_cli") == 0) {
         strncpy(m_cfg.lang_cli, str, sizeof(m_cfg.lang_cli) - 1);
+
     } else if (strcasecmp(param, "lang_srv") == 0) {
         strncpy(m_cfg.lang_srv, str, sizeof(m_cfg.lang_srv) - 1);
+
     } else if (strcasecmp(param, "cmd_port") == 0) {
         m_cfg.cmd_port = (int) strtol(str, NULL, 10);
+
     } else if (strcasecmp(param, "telemetrydir") == 0) {
         strncpy(m_cfg.telemetry_dir, str, sizeof(m_cfg.telemetry_dir) - 1);
     }
@@ -434,24 +452,44 @@ static void cfg_parse_main_params(const char *param, const char *str)
     const size_t host_name_size = sizeof(m_cfg.atlas_host[0].name) - 1;
     if (strcasecmp(param, "host1") == 0) {
         strncpy(m_cfg.atlas_host[0].name, str, host_name_size);
+
     } else if (strcasecmp(param, "port11") == 0) {
         m_cfg.atlas_host[0].port1 = (uint16_t) strtol(str, NULL, 10);
+
     } else if (strcasecmp(param, "port12") == 0) {
         m_cfg.atlas_host[0].port2 = (uint16_t) strtol(str, NULL, 10);
+
     } else if (strcasecmp(param, "host2") == 0) {
         strncpy(m_cfg.atlas_host[1].name, str, host_name_size);
+
     } else if (strcasecmp(param, "port21") == 0) {
         m_cfg.atlas_host[1].port1 = (uint16_t) strtol(str, NULL, 10);
+
     } else if (strcasecmp(param, "port22") == 0) {
         m_cfg.atlas_host[1].port2 = (uint16_t) strtol(str, NULL, 10);
+
     } else if (strcasecmp(param, "host3") == 0) {
         strncpy(m_cfg.atlas_host[2].name, str, host_name_size);
+
     } else if (strcasecmp(param, "port31") == 0) {
         m_cfg.atlas_host[2].port1 = (uint16_t) strtol(str, NULL, 10);
+
     } else if (strcasecmp(param, "port32") == 0) {
         m_cfg.atlas_host[2].port2 = (uint16_t) strtol(str, NULL, 10);
-    } else if (strcasecmp(param, "proto_ver") == 0) {
-        m_cfg.atlas_proto_ver = (int) strtol(str, NULL, 10);
+
+    } else if (strcasecmp(param, "press1_chnum") == 0) {
+        const int value = (int) strtol(str, NULL, 10);
+        m_cfg.press1_chnum = MIN(value, 4);
+        cfg()->total_ps_sensors++;
+
+    } else if (strcasecmp(param, "press2_chnum") == 0) {
+        const int value = (int) strtol(str, NULL, 10);
+        m_cfg.press2_chnum = MIN(value, 4);
+        cfg()->total_ps_sensors++;
+
+    } else if (strcasecmp(param, "hkld_chnum") == 0) {
+        const int value = (int) strtol(str, NULL, 10);
+        m_cfg.hkld_chnum = MIN(value, 4);
     }
 }
 
@@ -476,7 +514,11 @@ static bool cfg_create_default_main_cfg(const char *fname)
              "host3=\n"
              "port31=%-5d\n"
              "port32=%-5d\n\n"
-             "proto_ver=1\n\n",
+             "proto_ver=0\n"
+             "press1_chnum=1        # [1..4]\n"
+             "press2_chnum=-1       # [1..4]\n"
+             "hkld_chnum=2          # [1..4]\n"
+             "\n",
              ctime(&tim),
              DEF_ATLAS_PORT, DEF_ATLAS_PORT + 1,
              DEF_ATLAS_PORT, DEF_ATLAS_PORT + 1,

@@ -702,47 +702,6 @@ void windows_filetime_to_secs(uint64_t windows_ticks, uint32_t *unix_sec, uint32
 }
 
 //---------------------------------------------------------
-/**
- * Just print obj in hex form
- * @param[in] data - byte sequence
- * @param[in] datalen - length of sequence
- */
-void print_hexdump(const char *data, int datalen)
-{
-    if (!data) {
-        DBG_DEBUG("obj: %p. skip\n", data);
-        return;
-    }
-
-    printf("%s(): %d bytes:\n", __func__, datalen);
-    printf("0   : ");
-    for (int i = 0; i < datalen; i++) {
-        if (i > 0) {
-            if ((i % 32) == 0) {
-                printf("\n%-4d: ", i);
-            } else if ((i % 16) == 0) {
-                printf("  ");
-            }
-        }
-        printf("%02X ", (unsigned char) data[i]);
-    }
-    puts("");
-#if 0
-    for (int i = 0; i < datalen; i++) {
-        if (i > 0 && (i % 80) == 0) {
-            puts("");
-        }
-        if (isprint(obj[i])) {
-            printf("%c", (unsigned char) obj[i]);
-        } else {
-            printf(".");
-        }
-    }
-    puts("");
-#endif
-}
-
-//---------------------------------------------------------
 void print_uint32dump(const char *data, int datanum)
 {
     if (!data) {

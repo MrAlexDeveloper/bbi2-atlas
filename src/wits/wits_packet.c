@@ -6,8 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "atlas.h"
 #include "cfg.h"
-#include "core.h"
 #include "dbg.h"
 #include "utils.h"
 #include "wits.h"
@@ -28,11 +28,11 @@ static int make_wits_record(char *msg, int msg_sz)
 {
     msg[0] = '\0';
 
-    const float PS1  = (float)core()->data.values[0].avrg * cfg()->esz7_dev.scale;
-    const float PS2  = (float)core()->data.values[1].avrg * cfg()->esz7_dev.scale;
-    const float HKLD = (float)core()->data.HKLD24bit * cfg()->esz7_dev.scale;
-    const int32_t ENC1 = core()->data.encoder1;
-    const int32_t ENC2 = core()->data.encoder2;
+    const float PS1  = (float)atlas()->data.press1.avrg * cfg()->esz7_dev.scale;
+    const float PS2  = (float)atlas()->data.press2.avrg * cfg()->esz7_dev.scale;
+    const float HKLD = (float)atlas()->data.HKLD24bit * cfg()->esz7_dev.scale;
+    const int32_t ENC1 = atlas()->data.encoder1;
+    const int32_t ENC2 = atlas()->data.encoder2;
 
     const char *wellid = "The Well";
     int idx = find_cfg_item(WITS_WELL_ID);

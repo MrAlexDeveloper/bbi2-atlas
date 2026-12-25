@@ -57,7 +57,6 @@ typedef struct cfg_t
     TEST_MODE test_mode;
 
     // esz7 and ADC resources
-    int cmd_port;
     mem_cfg_t mem;
     esz7_dev_cfg_t esz7_dev;
     bool use_negative;
@@ -67,7 +66,13 @@ typedef struct cfg_t
     host_t atlas_host[3];
     int atlas_timeshift;
     int atlas_proto_ver;
-    int total_channels;
+    int total_ps_sensors;
+    uint8_t proto_ver;
+    int press1_chnum;
+    int press2_chnum;
+    int hkld_chnum;
+
+    int cmd_port;
 
     int dpt_delay;        // Dual Pressure Transducer
     bool swap_channels12; // some hardware conditions (C# decoder)

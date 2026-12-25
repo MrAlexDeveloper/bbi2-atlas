@@ -65,14 +65,6 @@ static int thr_sleep_absolute(heartbeat_t *hb, struct timespec *next_time, const
 }
 
 //---------------------------------------------------------
-static void heartbeat_clear(heartbeat_t *hb)
-{
-    hb->gpio_base = -1;
-    hb->gpio_pin = -1;
-    hb->gpio_pin_value_fname[0] = '\0';
-}
-
-//---------------------------------------------------------
 static int looking_for_gpio_base(void)
 {
     struct dirent *entry;
@@ -135,7 +127,7 @@ static bool export_gpio_led(heartbeat_t *hb, const GPIO_EXPORT mode)
     }
 
     if (mode == EXPORT) {
-        DBG_DEBUG("gpio base pin number: %d, pin-%d, gpio: %d\n",
+        DBG_TRACE("gpio base pin number: %d, pin-%d, gpio: %d\n",
                   hb->gpio_base, HEARTBEAT_PIN, hb->gpio_pin);
     }
 
@@ -227,6 +219,9 @@ static bool export_gpio_led(heartbeat_t *hb, const GPIO_EXPORT mode)
             DBG_TRACE("gpio subsystem closed\n");
         }
         close(fd);
+        hb->gpio_base = -1;
+        hb->gpio_pin = -1;
+        hb->gpio_pin_value_fname[0] = '\0';
         return true;
     }
 
@@ -236,7 +231,7 @@ static bool export_gpio_led(heartbeat_t *hb, const GPIO_EXPORT mode)
 }
 
 //---------------------------------------------------------
-static void heartbeat_led_toggle(heartbeat_t *hb)
+static int heartbeat_led_toggle(heartbeat_t *hb)
 {
     static int failed = 0;
     DBG_VERBOSE2("pin value file: '%s'\n", hb->gpio_pin_value_fname);
@@ -247,7 +242,7 @@ static void heartbeat_led_toggle(heartbeat_t *hb)
             LOG(ERROR, "can't open gpio subsystem %s - %s\n", hb->gpio_pin_value_fname, strerror(errno));
             failed = 1;
         }
-        return;
+        return -1;
     }
     DBG_VERBOSE2("[tid:%08lX] --- pin value fd: %d\n", pthread_self(), fd);
 
@@ -260,7 +255,7 @@ static void heartbeat_led_toggle(heartbeat_t *hb)
             failed = 1;
         }
         close(fd);
-        return;
+        return -1;
     }
 
     char *p = strpbrk(buf, "\r\n");
@@ -268,13 +263,16 @@ static void heartbeat_led_toggle(heartbeat_t *hb)
         *p = '\0';
     }
 
+    int light_status;
     ssize_t ret;
     if (strncmp(buf, "1", 1) == 0) {
         ret = write(fd, "0\n", 2);
         DBG_VERBOSE2("[tid:%08lX] --- pin: %s -> write '0' to fd: %d\n", pthread_self(), buf, fd);
+        light_status = 0;
     } else {
         ret = write(fd, "1\n", 2);
         DBG_VERBOSE2("[tid:%08lX] --- pin: %s -> write '1' to fd: %d\n", pthread_self(), buf, fd);
+        light_status = 1;
     }
     if (ret == -1) {
         const int err = errno;
@@ -283,50 +281,97 @@ static void heartbeat_led_toggle(heartbeat_t *hb)
             LOG(ERROR, "write error %d - %s\n", err, strerror(err));
             failed = 1;
         }
+        light_status = -1;
     }
     close(fd);
+    return light_status;
 }
 
 //---------------------------------------------------------
-static int heartbeat_thread_start(void *arg)
+static int heartbeat_led_status(heartbeat_t *hb)
+{
+
+    static int failed = 0;
+    DBG_VERBOSE2("pin value file: '%s'\n", hb->gpio_pin_value_fname);
+    const int fd = open(hb->gpio_pin_value_fname, O_RDONLY);
+    if (fd == -1) {
+        DBG_TRACE("ERROR: can't open gpio subsystem %s - %s\n", hb->gpio_pin_value_fname, strerror(errno));
+        if (!failed) {
+            LOG(ERROR, "can't open gpio subsystem %s - %s\n", hb->gpio_pin_value_fname, strerror(errno));
+            failed = 1;
+        }
+        return -1;
+    }
+    DBG_VERBOSE2("[tid:%08lX] --- pin value fd: %d\n", pthread_self(), fd);
+
+    char buf[8] = {0};
+    if (read(fd, buf, sizeof(buf) - 1) == -1) {
+        const int err = errno;
+        DBG_VERBOSE2("ERROR: can't read pin-%d status - %s\n", HEARTBEAT_PIN, strerror(err));
+        if (!failed) {
+            LOG(ERROR, "can't read pin-%d status - %s\n", HEARTBEAT_PIN, strerror(err));
+            failed = 1;
+        }
+        close(fd);
+        return -1;
+    }
+    close(fd);
+
+    char *p = strpbrk(buf, "\r\n");
+    if (p) {
+        *p = '\0';
+    }
+
+    if (strncmp(buf, "1", 1) == 0) {
+        return 1;
+    }
+    if (strncmp(buf, "0", 1) == 0) {
+        return 0;
+    }
+    return -1;
+}
+
+//---------------------------------------------------------
+static int heartbeat_worker(void *arg)
 {
     DBG_DEBUG("[Heartbeat] started\n");
-    heartbeat_t *hb = arg;
+    heartbeat_t *heartbeat = arg;
 
-    if (!export_gpio_led(hb, EXPORT)) {
-        export_gpio_led(hb, UNEXPORT);
-        heartbeat_clear(hb);
+    if (!export_gpio_led(heartbeat, EXPORT)) {
+        export_gpio_led(heartbeat, UNEXPORT);
         return 1;
     }
 
     struct timespec next_beat;
     clock_gettime(CLOCK_MONOTONIC, &next_beat);
 
+    if (heartbeat_led_status(&m_heartbeat) != 0) {
+        heartbeat_led_toggle(&m_heartbeat);
+    }
+
     while (true) {
-        heartbeat_led_toggle(hb);
-        if (thr_sleep_absolute(hb, &next_beat, DELAY_FLASH)) {
+        heartbeat_led_toggle(heartbeat);
+        if (thr_sleep_absolute(heartbeat, &next_beat, DELAY_FLASH)) {
             break;
         }
 
-        heartbeat_led_toggle(hb);
-        if (thr_sleep_absolute(hb, &next_beat, DELAY_BETWEEN)) {
+        heartbeat_led_toggle(heartbeat);
+        if (thr_sleep_absolute(heartbeat, &next_beat, DELAY_BETWEEN)) {
             break;
         }
 
-        heartbeat_led_toggle(hb);
-        if (thr_sleep_absolute(hb, &next_beat, DELAY_FLASH)) {
+        heartbeat_led_toggle(heartbeat);
+        if (thr_sleep_absolute(heartbeat, &next_beat, DELAY_FLASH)) {
             break;
         }
 
-        heartbeat_led_toggle(hb);
-        if (thr_sleep_absolute(hb, &next_beat, DELAY_PAUSE)) {
+        heartbeat_led_toggle(heartbeat);
+        if (thr_sleep_absolute(heartbeat, &next_beat, DELAY_PAUSE)) {
             break;
         }
     }
 
-    export_gpio_led(hb, UNEXPORT);
-    heartbeat_clear(hb);
-
+    export_gpio_led(heartbeat, UNEXPORT);
     DBG_TRACE("[Heartbeat] finished\n");
     return 0;
 }
@@ -353,6 +398,31 @@ void heartbeat_thread_stop(void)
     pthread_mutex_destroy(&m_heartbeat.mutex);
 
     m_heartbeat.running = false;
+}
+
+//---------------------------------------------------------
+void heartbeat_mulfunction_led(void)
+{
+    heartbeat_thread_stop();
+
+    if (!export_gpio_led(&m_heartbeat, EXPORT)) {
+        export_gpio_led(&m_heartbeat, UNEXPORT);
+        return;
+    }
+
+    if (heartbeat_led_status(&m_heartbeat) != 1) {
+        const int light_status = heartbeat_led_toggle(&m_heartbeat);
+        if (light_status == 1) {
+            DBG_FATAL("[Heartbeat] MALFUNCTION LED ACTIVATED\n");
+        } else if (light_status == -11) {
+            DBG_FATAL("[Heartbeat] CAN'T ACTIVATE MALFUNCTION LED\n");
+        }
+    }
+
+    const int light_status = heartbeat_led_toggle(&m_heartbeat);
+    if (light_status != 1) {
+        heartbeat_led_toggle(&m_heartbeat);
+    }
 }
 
 //---------------------------------------------------------
@@ -383,7 +453,7 @@ bool heartbeat_run(void)
         return false;
     }
 
-    const int rc = thrd_create(&m_heartbeat.thread, heartbeat_thread_start, &m_heartbeat);
+    const int rc = thrd_create(&m_heartbeat.thread, heartbeat_worker, &m_heartbeat);
     if (rc != thrd_success) {
         DBG_ERROR("[Heartbeat] thrd_create failed (rc: %d)\n", rc);
         pthread_cond_destroy(&m_heartbeat.cond);
@@ -393,5 +463,6 @@ bool heartbeat_run(void)
     }
 
     m_heartbeat.running = true;
+    DBG_DEBUG("OK [Heartbeat]\n");
     return true;
 }

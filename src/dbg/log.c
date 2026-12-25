@@ -24,25 +24,25 @@ static int m_log_fd = -1;
 static bool m_log_enabled = false;
 
 //---------------------------------------------------------
-const char *log_fname()
+const char *log_fname(void)
 {
     return m_logfname;
 }
 
 //---------------------------------------------------------
-void log_lock()
+void log_lock(void)
 {
     pthread_mutex_lock(&m_log_mutex);
 }
 
 //---------------------------------------------------------
-void log_unlock()
+void log_unlock(void)
 {
     pthread_mutex_unlock(&m_log_mutex);
 }
 
 //---------------------------------------------------------
-bool log_enabled()
+bool log_enabled(void)
 {
     return m_log_enabled;
 }
@@ -54,7 +54,7 @@ void log_set_enabled(const bool enabled)
 }
 
 //---------------------------------------------------------
-void close_log()
+void close_log(void)
 {
     if (m_log_fd != -1) {
         close(m_log_fd);
@@ -135,7 +135,7 @@ static void check_and_rotate(void)
     if (tm_info) {
         strftime(time_str, sizeof(time_str), "%Y%m%d-%H%M%S", tm_info);
     } else {
-        snprintf(time_str, sizeof(time_str), "%ld", (long)ts.tv_sec);
+        snprintf(time_str, sizeof(time_str), "%ld", (long) ts.tv_sec);
     }
 
     char backup_filename[1024];
@@ -214,13 +214,13 @@ void log_message(const log_type_t level, const char *msg)
         DBG_FATAL("500 INTERNAL ERROR: snprintf() failed\n");
         return;
     }
-    if (len >= (int)sizeof(prefix)) {
+    if (len >= (int) sizeof(prefix)) {
         len = sizeof(prefix) - 1;
     }
 
     for (int i = 0; i < 2; i++) {
         const char *ptr = (i == 0 ? prefix : msg);
-        size_t remaining = (i == 0 ? len : (int)strlen(msg));
+        size_t remaining = (i == 0 ? len : (int) strlen(msg));
         while (remaining > 0) {
             const ssize_t written = write(m_log_fd, ptr, remaining);
             if (written < 0) {
@@ -239,5 +239,15 @@ void log_message(const log_type_t level, const char *msg)
         if (level == ERROR || level == CRITICAL || level == FATAL) {
             fdatasync(m_log_fd);
         }
+    }
+
+    int DBGLEVEL = 0;
+    if (level == ERROR || level == CRITICAL) {
+        DBGLEVEL = TRACE_LEVEL_ERROR;
+    } else if (level == FATAL) {
+        DBGLEVEL = TRACE_LEVEL_FATAL;
+    }
+    if (DBGLEVEL > 0) {
+        DBGIMPL(DBGLEVEL, "%s", msg);
     }
 }

@@ -1,7 +1,7 @@
 /**
 \file   sig.h
   \author Aleksey Lekhtin
-  \date   April 4, 2024
+  \date   Dec  24, 2026
   \brief  catch signals
 */
 
@@ -10,9 +10,14 @@
 
 #include <stdbool.h>
 
-void set_general_signal_action(void);
-void setup_server_signal_action(int fd);
+typedef enum signal_action_t
+{
+    SIGNAL_DISABLE = 0,
+    SIGNAL_ENABLE
+} signal_action_t;
+
+void signal_set_action(signal_action_t mode, int *fd);
+bool signal_got_stop(void);
 const char *signal_name(int sig);
-bool got_stop(void);
 
 #endif // SIGNALS__H

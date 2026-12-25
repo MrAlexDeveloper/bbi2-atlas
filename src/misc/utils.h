@@ -69,7 +69,6 @@ int nsleep(long int nsec);
 int ssleep(long int sec);
 
 bool remove_file(const char *filename);
-void print_hexdump(const char *data, int datalen);
 void print_uint32dump(const char *data, int datanum);
 void windows_filetime_to_secs(uint64_t windows_ticks, uint32_t *unix_sec, uint32_t *unix_ns);
 

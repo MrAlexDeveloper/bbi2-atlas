@@ -8,6 +8,7 @@ IndentCaseLabels: true
 IndentWidth: 4
 IndentCaseBlocks: true
 InsertNewlineAtEOF: true
+SortIncludes: CaseInsensitive
 
 AccessModifierOffset: -4
 

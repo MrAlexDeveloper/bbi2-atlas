@@ -6,20 +6,19 @@
 #ifndef WITS_T_H
 #define WITS_T_H
 
-#include <stdbool.h>
-#include <stddef.h>
+#include <threads.h>
 #include <stdint.h>
 #include <time.h>
 
-#include "epoll_t.h"
+#include "epol_t.h"
 
 #define WITS_MAX_CLIENTS 16
 #define WITS_TX_BUF_SIZE 2048
 
 typedef enum WITS_REC_ITEM
 {
-    WITS_REC_NONE = (uint8_t)0,
-    WITS_WELL_ID  = 1,
+    WITS_REC_NONE = (uint8_t) 0,
+    WITS_WELL_ID = 1,
     WITS_REC_TYPE,
     WITS_REC_PS1,
     WITS_REC_PS2,
@@ -55,7 +54,6 @@ typedef struct wits_client_t
 {
     epoll_source_t epol;
     int fd;
-    int epoll_fd;
     struct wits_client_t *next;
     struct wits_client_t *prev;
 
@@ -68,8 +66,10 @@ typedef struct wits_t
 {
     epoll_source_t epol;
     int listen_fd;
-    int epoll_fd;
+    const char *name;
+    int fd;
 
+    mtx_t clients_mutex;
     wits_client_t *clients;
     int total_clients;
 

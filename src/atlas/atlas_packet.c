@@ -5,19 +5,16 @@
   \brief  The Atlas packet procedures
 */
 
+#include <netinet/in.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
-#ifdef __linux__
-#include <netinet/in.h>
-#endif
-
 #include "atlas.h"
+#include "atlas_packet.h"
+#include "atlas_packet_t.h"
 #include "cfg.h"
 #include "dbg.h"
-#include "atlas_packet.h"
-#include "core.h"
 #include "log.h"
 
 //---------------------------------------------------------
@@ -80,52 +77,55 @@ static void make_data_header(void)
 }
 
 //---------------------------------------------------------
-void atlas_packet_free(void)
-{
-    DBG_VERBOSE2("+\n");
-    if (atlas()->packet.rtp.ext_data) {
-        free(atlas()->packet.rtp.ext_data);
-    }
-    if (atlas()->packet.bytes) {
-        free(atlas()->packet.bytes);
-    }
-    memset(&atlas()->packet, 0, sizeof(atlas_packet_t));
-}
-
-//---------------------------------------------------------
-void atlas_packet_init(void)
-{
-    atlas_packet_free();
-    make_rtp_part();
-    make_data_header();
-    atlas()->packet.nbytes = (int) atlas()->packet.rtp_size;
-    atlas()->packet.nbytes += (int) sizeof(data_hdr_t);
-
-    DBG_DEBUG("protocol version: %d\n", cfg()->atlas_proto_ver);
-    DBG_DEBUG("channels: %d\n", cfg()->total_channels);
-    atlas()->packet.nbytes += (int) (atlas()->packet.data_header.data_size * cfg()->total_channels);
-
-    if (atlas()->packet.bytes) {
-        free(atlas()->packet.bytes);
-    }
-    atlas()->packet.bytes = malloc(atlas()->packet.nbytes);
-    if (!atlas()->packet.bytes) {
-        LOG(FATAL, "can't allocate memory (%u bytes)\n", atlas()->packet.nbytes);
-        DBG_ERROR("\nOu Shit! ERROR: can't allocate memory (%u bytes)\n\n", atlas()->packet.nbytes);
-        exit(0);
-    }
-
-    atlas()->samplenum = 1;
-    atlas()->timerange = 0;
-    atlas()->timerange = cfg()->atlas_timeshift;
-}
-
-//---------------------------------------------------------
 static void atlas_set_packet_attrb(uint32_t seq, uint32_t timerange)
 {
     atlas_packet_t *pkt = &atlas()->packet;
     pkt->rtp.fixed_part.seqnum = seq;
     pkt->rtp.fixed_part.timerange = timerange;
+}
+
+//---------------------------------------------------------
+static bool atlas_dbg_parse_binary_packet(atlas_packet_t *packet, const char *bytes, const int nbytes)
+{
+    if (!packet || !bytes || nbytes == 0) {
+        return false;
+    }
+    const char *p = bytes;
+    packet->rtp.fixed_part.bits = ntohs(*(uint16_t *) p);
+    p += sizeof(uint16_t);
+
+    packet->rtp.fixed_part.seqnum = ntohs(*(uint16_t *) p);
+    p += sizeof(uint16_t);
+
+    packet->rtp.fixed_part.timerange = ntohl(*(uint32_t *) p);
+    p += sizeof(uint32_t);
+
+    packet->rtp.fixed_part.SSRC = ntohl(*(uint32_t *) p);
+    p += sizeof(uint32_t);
+
+    packet->rtp.CSRC_count = (packet->rtp.fixed_part.bits >> 8) & 0x0F;
+    for (int i = 0; i < packet->rtp.CSRC_count && i < 15; i++) {
+        packet->rtp.CSRC[i] = ntohl(*(uint32_t *) p);
+        p += sizeof(uint32_t);
+    }
+
+    const int ext = (packet->rtp.fixed_part.bits >> 12) & 0x01;
+    if (ext) {
+        packet->rtp.ext_header.implementation = ntohs(*(uint16_t *) p);
+        p += sizeof(uint16_t);
+        packet->rtp.ext_header.total_recs = ntohs(*(uint16_t *) p);
+        p += sizeof(uint16_t);
+        packet->rtp.ext_data = (uint32_t *) malloc(packet->rtp.ext_header.total_recs * sizeof(uint32_t));
+        for (int i = 0; i < packet->rtp.ext_header.total_recs; i++) {
+            *(packet->rtp.ext_data + i) = ntohl(*(uint32_t *) p);
+            p += sizeof(uint32_t);
+        }
+    }
+
+    packet->rtp_size = p - bytes;
+    packet->data_header = *(data_hdr_t *) p;
+    //p += sizeof(data_hdr_t);
+    return true;
 }
 
 //---------------------------------------------------------
@@ -239,19 +239,33 @@ static void atlas_dbg_print_binary_packet(const char *bytes, const int nbytes)
     }
     fwrite("\n", 1, 1, stdout);
 
-    for (int i = 0; i < 4; i++) {
-        printf("Channel: %d  sum: 0x%06llX (%7lld),  avrg: 0x%08X (%10d)\n", i + 1,
-               core()->data.values[i].sum, core()->data.values[i].sum,
-               core()->data.values[i].avrg, core()->data.values[i].avrg);
+    for (int num = 1; num <= 4; num++) {
+        const atlas_data_value_t *data = NULL;
+        if (num == atlas()->data.press1.chnum) {
+            data = &atlas()->data.press1;
+        } else if (num == atlas()->data.press2.chnum) {
+            data = &atlas()->data.press2;
+        } else if (num == atlas()->data.hkld.chnum) {
+            data = &atlas()->data.hkld;
+        }
+        if (!data || !data->values) {
+            printf("Channel-%d: not configured\n", num );
+            continue;
+        }
+        printf("Channel-%d: avrg: 0x%08X (%10d)\n", num, data->avrg, data->avrg);
     }
-    printf("Encoder-1:          %-5d\n", core()->data.encoder1);
-    printf("Encoder-2:          %-5d\n", core()->data.encoder2);
-    printf("HookloadA2D (ch:2): %-5d / %5d\n\n", core()->data.HKLD24bit, core()->data.HKLD16bit);
+
+    printf("Encoder-1:          %-5d\n", atlas()->data.encoder1);
+    printf("Encoder-2:          %-5d\n", atlas()->data.encoder2);
+    printf("HookloadA2D (ch:2): %-5d / %5d\n\n", atlas()->data.HKLD24bit, atlas()->data.HKLD16bit);
 }
 
 //---------------------------------------------------------
 void atlas_make_binary_packet(void)
 {
+    DBG_TRACE("Channal indexes: pressure1: %d, pressure2: %d, hkld: %d\n",
+        atlas()->data.press1.chnum, atlas()->data.press2.chnum, atlas()->data.hkld.chnum);
+
     atlas_packet_t *pkt = &atlas()->packet;
     char *p = atlas()->packet.bytes;
 
@@ -290,48 +304,41 @@ void atlas_make_binary_packet(void)
     const uint32_t proto_ver = cfg()->atlas_proto_ver;
     pkt->data_header.misc.bits.proto_ver |= (proto_ver & 0x03u);
 
-    pkt->data_header.encoder1 = core()->data.encoder1;
-    pkt->data_header.encoder2 = core()->data.encoder2;
+    pkt->data_header.encoder1 = atlas()->data.encoder1;
+    pkt->data_header.encoder2 = atlas()->data.encoder2;
 
     *(data_hdr_t *) p = pkt->data_header;
     p += sizeof(data_hdr_t);
 
-    // pressure #1 - cfg()->total_channels == 2 -> ch1, ch2 (ps1, hkld)
-    int index = 0; // [0..3] for four channels
+    const int32_t *press1 = atlas()->data.press1.values;
+    const int32_t *press2 = atlas()->data.press2.values;
     if (cfg()->swap_channels12) {
-        index = 1;
-    }
-    for (int i = 0; i < atlas()->npnts; i++) {
-        *(int32_t *) p = core()->data.values[index].R[i];
-        p += sizeof(int32_t);
+        press1 = atlas()->data.press2.values;
+        press2 = atlas()->data.press1.values;
     }
 
-    if (cfg()->total_channels == 3 || cfg()->total_channels == 4) {
-        // pressure #2 -> ch1, ch2, ch3 (ps1, ps2, hkld) or ch1, ch2, ch3, ch4 (ps1, ps2, ch4, hkld)
-        index = 1;
-        if (cfg()->swap_channels12) {
-            index = 0;
-        }
+    // Output block №1 - adc pressure #1 -> ch1, ch2 (ps1, hkld)
+    if (atlas()->data.press1.chnum > 0) {
         for (int i = 0; i < atlas()->npnts; i++) {
-            *(int32_t *) p = core()->data.values[index].R[i];
+            *(int32_t *) p = press1[i];
             p += sizeof(int32_t);
         }
     }
 
-    index = 2;
-    if (cfg()->total_channels == 4) {
-        // Channel №3 -> ch1, ch2, ch3, ch4 (ps1, ps2, ch4, hkld)
+    // Output block №2 - adc pressure #2 -> ch1, ch2 (ps1, ps2, hkld)
+    if (atlas()->data.press2.chnum > 0) {
         for (int i = 0; i < atlas()->npnts; i++) {
-            *(int32_t *) p = core()->data.values[index].R[i];
+            *(int32_t *) p = press2[i];
             p += sizeof(int32_t);
         }
-        ++index;
     }
 
-    // hookload (always last in packet) -> either Channel №2 or Channel №3 or Channel №4
-    for (int i = 0; i < atlas()->npnts; i++) {
-        *(int32_t *) p = core()->data.values[index].R[i];
-        p += sizeof(int32_t);
+    // Output block 'Last' - hookload (always last in packet)
+    if (atlas()->data.hkld.chnum > 0) {
+        for (int i = 0; i < atlas()->npnts; i++) {
+            *(int32_t *) p = atlas()->data.hkld.values[i];
+            p += sizeof(int32_t);
+        }
     }
 
     atlas()->samplenum++;
@@ -352,45 +359,43 @@ void atlas_make_binary_packet(void)
 }
 
 //---------------------------------------------------------
-bool atlas_dbg_parse_binary_packet(atlas_packet_t *packet, const char *bytes, int nbytes)
+void atlas_packet_free(void)
 {
-    if (!packet || !bytes || nbytes == 0) {
+    DBG_VERBOSE2("+\n");
+    if (atlas()->packet.rtp.ext_data) {
+        free(atlas()->packet.rtp.ext_data);
+    }
+    if (atlas()->packet.bytes) {
+        free(atlas()->packet.bytes);
+    }
+    memset(&atlas()->packet, 0, sizeof(atlas_packet_t));
+}
+
+//---------------------------------------------------------
+bool atlas_packet_init(void)
+{
+    atlas_packet_free();
+    make_rtp_part();
+    make_data_header();
+    atlas()->packet.nbytes = (int) atlas()->packet.rtp_size;
+    atlas()->packet.nbytes += (int) sizeof(data_hdr_t);
+
+    DBG_DEBUG("protocol version: %d\n", cfg()->atlas_proto_ver);
+    DBG_DEBUG("channels: %d\n", cfg()->total_ps_sensors);
+    atlas()->packet.nbytes += (int) (atlas()->packet.data_header.data_size * cfg()->total_ps_sensors);
+
+    if (atlas()->packet.bytes) {
+        free(atlas()->packet.bytes);
+    }
+    atlas()->packet.bytes = malloc(atlas()->packet.nbytes);
+    if (!atlas()->packet.bytes) {
+        LOG(FATAL, "can't allocate memory (%u bytes)\n", atlas()->packet.nbytes);
+        DBG_ERROR("\nOu Shit! ERROR: can't allocate memory (%u bytes)\n\n", atlas()->packet.nbytes);
         return false;
     }
-    const char *p = bytes;
-    packet->rtp.fixed_part.bits = ntohs(*(uint16_t *) p);
-    p += sizeof(uint16_t);
 
-    packet->rtp.fixed_part.seqnum = ntohs(*(uint16_t *) p);
-    p += sizeof(uint16_t);
-
-    packet->rtp.fixed_part.timerange = ntohl(*(uint32_t *) p);
-    p += sizeof(uint32_t);
-
-    packet->rtp.fixed_part.SSRC = ntohl(*(uint32_t *) p);
-    p += sizeof(uint32_t);
-
-    packet->rtp.CSRC_count = (packet->rtp.fixed_part.bits >> 8) & 0x0F;
-    for (int i = 0; i < packet->rtp.CSRC_count && i < 15; i++) {
-        packet->rtp.CSRC[i] = ntohl(*(uint32_t *) p);
-        p += sizeof(uint32_t);
-    }
-
-    const int ext = (packet->rtp.fixed_part.bits >> 12) & 0x01;
-    if (ext) {
-        packet->rtp.ext_header.implementation = ntohs(*(uint16_t *) p);
-        p += sizeof(uint16_t);
-        packet->rtp.ext_header.total_recs = ntohs(*(uint16_t *) p);
-        p += sizeof(uint16_t);
-        packet->rtp.ext_data = (uint32_t *) malloc(packet->rtp.ext_header.total_recs * sizeof(uint32_t));
-        for (int i = 0; i < packet->rtp.ext_header.total_recs; i++) {
-            *(packet->rtp.ext_data + i) = ntohl(*(uint32_t *) p);
-            p += sizeof(uint32_t);
-        }
-    }
-
-    packet->rtp_size = p - bytes;
-    packet->data_header = *(data_hdr_t *) p;
-    //p += sizeof(data_hdr_t);
+    atlas()->samplenum = 1;
+    atlas()->timerange = 0;
+    atlas()->timerange = cfg()->atlas_timeshift;
     return true;
 }

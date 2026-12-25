@@ -32,12 +32,12 @@ do { \
 
 //---------------------------------------------------------
 void log_open_file(const char *logpath);
-const char *log_fname();
+const char *log_fname(void);
 void log_set_enabled(bool enabled);
-bool log_enabled();
-void log_lock();
-void log_unlock();
+bool log_enabled(void);
+void log_lock(void);
+void log_unlock(void);
 void log_message(log_type_t level, const char *msg);
-void close_log();
+void close_log(void);
 
 #endif //LOG_H

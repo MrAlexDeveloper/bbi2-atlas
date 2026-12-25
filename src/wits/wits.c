@@ -22,9 +22,14 @@
 #include "utils.h"
 #include "wits.h"
 
+#include <threads.h>
+
+#include "epol.h"
+
 static wits_t m_wits = {
+        .name = "WITS",
+        .fd = -1,
         .listen_fd = -1,
-        .epoll_fd = -1,
         .clients = NULL,
         .total_clients = 0,
         .packet.nmem = 0,
@@ -181,6 +186,7 @@ static void wits_remove_client(wits_client_t *cli)
     if (!cli) {
         return;
     }
+    mtx_lock(&m_wits.clients_mutex);
     if (cli->prev) {
         cli->prev->next = cli->next;
     }
@@ -191,9 +197,10 @@ static void wits_remove_client(wits_client_t *cli)
         m_wits.clients = cli->next;
     }
     m_wits.total_clients--;
+    mtx_unlock(&m_wits.clients_mutex);
 
-    if (cli->epoll_fd >= 0 && cli->fd >= 0) {
-        epoll_ctl(cli->epoll_fd, EPOLL_CTL_DEL, cli->fd, NULL);
+    if (cli->fd >= 0) {
+        epoll_ctl(epoll_fd(), EPOLL_CTL_DEL, cli->fd, NULL);
     }
     if (cli->fd >= 0) {
         DBG_DEBUG("WITS client disconnected (fd:%d)\n", cli->fd);
@@ -214,7 +221,7 @@ static bool wits_flush_tx(wits_client_t *cli)
                         .events = EPOLLIN | EPOLLOUT | EPOLLET | EPOLLRDHUP,
                         .data.ptr = cli,
                 };
-                epoll_ctl(cli->epoll_fd, EPOLL_CTL_MOD, cli->fd, &ev);
+                epoll_ctl(epoll_fd(), EPOLL_CTL_MOD, cli->fd, &ev);
                 return true;
             }
             if (errno == EINTR) {
@@ -235,14 +242,14 @@ static bool wits_flush_tx(wits_client_t *cli)
             .events = EPOLLIN | EPOLLET | EPOLLRDHUP,
             .data.ptr = cli,
     };
-    epoll_ctl(cli->epoll_fd, EPOLL_CTL_MOD, cli->fd, &ev);
+    epoll_ctl(epoll_fd(), EPOLL_CTL_MOD, cli->fd, &ev);
     return true;
 }
 
 //---------------------------------------------------------
-static void on_wits_client_event(app_ctx_t *app, const struct epoll_event *event)
+static void on_wits_client_event(const struct epoll_event *event, void *arg)
 {
-    (void) app;
+    (void) arg;
     wits_client_t *cli = event->data.ptr;
 
     if (event->events & EPOLLIN) {
@@ -279,16 +286,19 @@ static void on_wits_client_event(app_ctx_t *app, const struct epoll_event *event
 }
 
 //---------------------------------------------------------
-static void on_wits_accept_event(app_ctx_t *app, const struct epoll_event *event)
+static void on_wits_accept_event(const struct epoll_event *event, void *arg)
 {
-    (void) app;
     (void) event;
+    (void) arg;
 
     while (true) {
         struct sockaddr_in cli_addr;
         socklen_t cli_len = sizeof(cli_addr);
 
-        if (m_wits.total_clients >= WITS_MAX_CLIENTS) {
+        mtx_lock(&m_wits.clients_mutex);
+        const int total_clients = m_wits.total_clients;
+        mtx_unlock(&m_wits.clients_mutex);
+        if (total_clients >= WITS_MAX_CLIENTS) {
             const int drop_sock = accept(m_wits.listen_fd, NULL, NULL);
             if (drop_sock == -1) {
                 break;
@@ -319,25 +329,30 @@ static void on_wits_accept_event(app_ctx_t *app, const struct epoll_event *event
         }
 
         cli->fd = cli_fd;
-        cli->epoll_fd = m_wits.epoll_fd;
         cli->epol.on_event = on_wits_client_event;
 
-        struct epoll_event ev = {
-                .events = EPOLLIN | EPOLLET | EPOLLRDHUP,
-                .data.ptr = cli,
-        };
-        if (epoll_ctl(m_wits.epoll_fd, EPOLL_CTL_ADD, cli_fd, &ev) < 0) {
-            close(cli_fd);
-            free(cli);
-            continue;
+        if (epoll_fd() >= 0) {
+            struct epoll_event ev = {
+                    .events = EPOLLIN | EPOLLET | EPOLLRDHUP,
+                    .data.ptr = cli,
+            };
+            if (epoll_ctl(epoll_fd(), EPOLL_CTL_ADD, cli_fd, &ev) < 0) {
+                LOG(ERROR, "[%s] epoll_ctl(%d, EPOLL_CTL_ADD, cli_fd:%d) failed (%s)\n",
+                          m_wits.name, epoll_fd(), cli_fd, strerror(errno));
+                close(cli_fd);
+                free(cli);
+                continue;
+            }
         }
 
+        mtx_lock(&m_wits.clients_mutex);
         cli->next = m_wits.clients;
         if (m_wits.clients) {
             m_wits.clients->prev = cli;
         }
         m_wits.clients = cli;
         m_wits.total_clients++;
+        mtx_unlock(&m_wits.clients_mutex);
 
         DBG_DEBUG("WITS client connected from %s (fd:%d)\n", inet_ntoa(cli_addr.sin_addr), cli_fd);
     }
@@ -382,35 +397,67 @@ void wits_send_data(void)
 }
 
 //---------------------------------------------------------
-void wits_close(int epoll_fd)
+bool wits_epoll_deregistration(void)
 {
-    while (m_wits.clients) {
-        wits_remove_client(m_wits.clients);
-    }
     if (m_wits.listen_fd >= 0) {
-        if (epoll_fd >= 0) {
-            epoll_ctl(epoll_fd, EPOLL_CTL_DEL, m_wits.listen_fd, NULL);
+        if (epoll_fd() >= 0) {
+            epoll_ctl(epoll_fd(), EPOLL_CTL_DEL, m_wits.listen_fd, NULL);
         }
-        close(m_wits.listen_fd);
-        m_wits.listen_fd = -1;
+        if (m_wits.listen_fd >= 0) {
+            close(m_wits.listen_fd);
+            m_wits.listen_fd = -1;
+        }
     }
-    wits_packet_free();
-    m_wits.epoll_fd = -1;
+    return true;
 }
 
 //---------------------------------------------------------
-bool wits_init(const int epoll_fd)
+bool wits_epoll_registration(void)
+{
+    if (m_wits.fd < 0) {
+        return true;
+    }
+    if (epoll_fd() >= 0) {
+        struct epoll_event ev = {
+                .events = EPOLLIN | EPOLLET,
+                .data.ptr = &m_wits,
+        };
+        if (epoll_ctl(epoll_fd(), EPOLL_CTL_ADD, m_wits.fd, &ev) < 0) {
+            LOG(ERROR, "[%s] epoll_ctl(%d, EPOLL_CTL_ADD, fd:%-2d) failed. (%s)\n",
+                m_wits.name, epoll_fd(), m_wits.fd, strerror(errno));
+            return false;
+        }
+        m_wits.epol.on_event = on_wits_accept_event;
+    }
+    return true;
+}
+
+//---------------------------------------------------------
+void wits_close(void)
+{
+    mtx_lock(&m_wits.clients_mutex);
+    while (m_wits.clients) {
+        wits_remove_client(m_wits.clients);
+    }
+    wits_packet_free();
+    mtx_unlock(&m_wits.clients_mutex);
+}
+
+//---------------------------------------------------------
+bool wits_init(void)
 {
     wits_read_config();
     if (m_wits.config.port == 0) {
-        LOG(INFO, "Wits port is zero - start canceled\n");
-        DBG_INFO("Wits port is zero - start canceled\n");
+        const char *msg = "Wits port is zero - not started";
+        LOG(INFO, "%s\n", msg);
+        DBG_INFO("%s\n", msg);
         return true;
     }
     wits_packet_init();
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) {
-        LOG(ERROR, "WITS socket() failed: %s\n", strerror(errno));
+        const char *msg = "WITS socket() failed:";
+        LOG(ERROR, "%s %s\n", msg, strerror(errno));
         return false;
     }
     const int opt = 1;
@@ -422,29 +469,22 @@ bool wits_init(const int epoll_fd)
             .sin_addr.s_addr = INADDR_ANY,
     };
     if (bind(fd, (struct sockaddr *) &addr, sizeof(addr)) < 0) {
-        LOG(ERROR, "WITS bind(port:%u) failed: %s\n", m_wits.config.port, strerror(errno));
+        const char *msg = "WITS binding failed:";
+        LOG(ERROR, "%s port:%d (%s)\n", msg, m_wits.config.port, strerror(errno));
         close(fd);
         return false;
     }
     if (listen(fd, SOMAXCONN) < 0) {
-        LOG(ERROR, "WITS listen() failed: %s\n", strerror(errno));
+        const char *msg = "WITS listening failed:";
+        LOG(ERROR, "%s (%s)\n", msg, strerror(errno));
         close(fd);
         return false;
     }
     m_wits.listen_fd = fd;
-    m_wits.epoll_fd = epoll_fd;
-    struct epoll_event ev = {
-        .events = EPOLLIN | EPOLLET,
-        .data.ptr = &m_wits,
-};
-    if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, fd, &ev) < 0) {
-        LOG(ERROR, "WITS epoll_ctl(ADD) failed: %s\n", strerror(errno));
-        wits_close(epoll_fd);
-        return false;
-    }
-    m_wits.epol.on_event = on_wits_accept_event;
+    mtx_init(&m_wits.clients_mutex, mtx_plain);
 
-    LOG(INFO, "WITS server started on port %u\n", m_wits.config.port);
-    DBG_INFO("WITS server started on port %u\n", m_wits.config.port);
+    const char *msg = "WITS server started on port";
+    LOG(INFO, "%s %u\n", msg, m_wits.config.port);
+    DBG_INFO("%s %u\n", msg, m_wits.config.port);
     return true;
 }

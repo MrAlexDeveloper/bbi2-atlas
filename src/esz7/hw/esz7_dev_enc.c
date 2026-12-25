@@ -6,12 +6,10 @@
 */
 
 #include <stdio.h>
+#include <stdint.h>
 
 #include "dbg.h"
 #include "esz7_dev_enc.h"
-
-#include <stdint.h>
-
 #include "esz7_dev_regs.h"
 
 static volatile int32_t *enc0_data_reg = NULL;
@@ -47,14 +45,14 @@ void esz7_dev_setup_enc_addr(void *mem)
 }
 
 //---------------------------------------------------------
-void esz7_get_encoders(Encoders_t *encoders)
+void esz7_dev_get_encoders(Encoders_t *encoders)
 {
     encoders->enc1 = *enc0_data_reg;
     encoders->enc2 = *enc1_data_reg;
 }
 
 //---------------------------------------------------------
-void esz7_dev_set_encoder_position(const encoder_type_t enctype, int value)
+void esz7_dev_set_encoder(const encoder_type_t enctype, int value)
 {
     if (enctype == ENCODER_BLOCKPOS) {
         *enc0_pos_reg = value;

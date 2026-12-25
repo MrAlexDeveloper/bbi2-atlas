@@ -13,14 +13,11 @@
 
 #include "dbg.h"
 #include "heartbeat.h"
-#include "log.h"
 #include "sig.h"
 
-static struct sigaction m_general_sigact;
-static struct sigaction m_server_sigact;
-
-static int m_context_fd = -1;
-static volatile sig_atomic_t m_general_stop = 0;
+static struct sigaction m_sigact;
+static volatile sig_atomic_t m_shuttingdown = 0;
+static int *m_fd1 = NULL;
 
 //---------------------------------------------------------
 const char *signal_name(const int sig)
@@ -49,68 +46,53 @@ const char *signal_name(const int sig)
     if (sig == SIGQUIT) {
         return "SIGQUIT";
     }
-    static char buf[ 32 ];
+    static char buf[32];
     snprintf(buf, sizeof(buf), "%d", sig);
     return buf;
 }
 
 //---------------------------------------------------------
-static void server_signal_handler(const int sig)
+bool signal_got_stop(void)
 {
-    (void)sig;
-    m_general_stop = 1;
-    heartbeat()->shuttingdown = true;
-
-    if (m_context_fd != -1) {
-        const uint64_t stop_signal = 1;
-        const ssize_t res = write(m_context_fd, &stop_signal, sizeof(stop_signal));
-        (void)res;
-    }
+    return (m_shuttingdown != 0);
 }
 
 //---------------------------------------------------------
-void setup_server_signal_action(const int fd)
-{
-    sigemptyset(&m_server_sigact.sa_mask);
-    m_server_sigact.sa_flags = 0;
-    m_server_sigact.sa_handler = SIG_DFL;
-
-    if (fd != -1) {
-        m_server_sigact.sa_handler = server_signal_handler;
-    }
-    m_context_fd = fd;
-
-    const int sigs[ ] = { SIGINT, SIGTERM, SIGQUIT, SIGUSR1, SIGUSR2, 0 };
-    for (int i = 0; sigs[ i ]; ++i) {
-        sigaction(sigs[ i ], &m_server_sigact, NULL);
-    }
-    signal(SIGPIPE, SIG_IGN);
-}
-
-//---------------------------------------------------------
-bool got_stop(void)
-{
-    return (m_general_stop != 0);
-}
-
-//---------------------------------------------------------
-static void general_exit(const int sig)
+static void signal_handler(const int sig)
 {
     DBG_ALWAYS("\nsignal: %d [ %s ]\n", sig, signal_name(sig));
-    m_general_stop = 1;
+    m_shuttingdown = 1;
     heartbeat()->shuttingdown = true;
+    if (m_fd1 && *m_fd1 >= 0) {
+        const uint64_t num = 1;
+        write(*m_fd1, &num, sizeof(num));
+    }
 }
 
 //---------------------------------------------------------
-void set_general_signal_action(void)
+/// Setup signal action and set fd to canceling
+/// @param mode 1 - set action enabled, 0 - set action disabled
+/// @param fd pointer to a file descriptor (if a signal occurs, the value 1 will be written)
+///
+void signal_set_action(const signal_action_t mode, int *fd)
 {
-    sigemptyset(&m_general_sigact.sa_mask);
-    m_general_sigact.sa_flags = 0;
-    m_general_sigact.sa_handler = general_exit;
+    sigemptyset(&m_sigact.sa_mask);
+    m_sigact.sa_flags = 0;
+    m_sigact.sa_handler = SIG_DFL;
+    m_fd1 = NULL;
 
-    const int sigs[ ] = { SIGINT, SIGTERM, SIGQUIT, SIGUSR1, SIGUSR2, 0 };
-    for (int i = 0; sigs[ i ]; ++i) {
-        sigaction(sigs[ i ], &m_general_sigact, NULL);
+    if (mode == 1) {
+        m_sigact.sa_handler = signal_handler;
+        DBG_DEBUG("[SIG] signal actions is enabled\n");
+        if (fd && *fd >= 0) {
+            m_fd1 = fd;
+            DBG_DEBUG("[SIG] action for fd:%d has been registered\n", *m_fd1);
+        }
+    }
+
+    const int sigs[] = {SIGINT, SIGTERM, SIGQUIT, SIGUSR1, SIGUSR2, 0};
+    for (int i = 0; sigs[i]; ++i) {
+        sigaction(sigs[i], &m_sigact, NULL);
     }
     signal(SIGPIPE, SIG_IGN);
 }

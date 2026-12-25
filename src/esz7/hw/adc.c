@@ -25,25 +25,25 @@ static volatile uint32_t *m_adc_registr_hi = NULL;
 static uint8_t m_arbitrary = 0;
 
 //---------------------------------------------------------
-volatile DevCmd_t *dev_ctrl_addr()
+volatile DevCmd_t *dev_ctrl_addr(void)
 {
     return m_dev_ctrl_adr;
 }
 
 //---------------------------------------------------------
-volatile DevStat_t *dev_stat_addr()
+volatile DevStat_t *dev_stat_addr(void)
 {
     return m_dev_stat_adr;
 }
 
 //---------------------------------------------------------
-volatile uint32_t *fpga_ver_reg()
+volatile uint32_t *fpga_ver_reg(void)
 {
     return m_fpga_ver_reg;
 }
 
 //---------------------------------------------------------
-static uint8_t new_arbitrary()
+static uint8_t new_arbitrary(void)
 {
     m_arbitrary++;
     if (m_arbitrary == 0) {
@@ -53,7 +53,7 @@ static uint8_t new_arbitrary()
 }
 
 //---------------------------------------------------------
-static void clear_arbitrary_value()
+static void clear_arbitrary_value(void)
 {
     m_arbitrary = 0;
 }
@@ -377,7 +377,7 @@ static void print_adc_resp(const AdcResp_t *resp)
 }
 
 //---------------------------------------------------------
-static bool check_response(AdcRequset_t *req)
+static bool adc_check_response(AdcRequset_t *req)
 {
     const AdcResp_t *resp = &req->resp;
 
@@ -519,7 +519,7 @@ static bool make_direct_command(AdcRequset_t *req)
         return false;
     }
 
-    if (!check_response(req)) {
+    if (!adc_check_response(req)) {
         return false;
     }
     return true;
@@ -874,7 +874,7 @@ bool adc__write_register(const int channel, const reg_map_t reg_num, const uint8
 }
 
 //---------------------------------------------------------
-void adc__clear_regs_addr()
+void adc__clear_regs_addr(void)
 {
     m_fpga_ver_reg = NULL;
     m_dev_ctrl_adr = NULL;
@@ -891,9 +891,9 @@ void adc__setup_regs_addr(void *reg_mem_map)
     m_dev_stat_adr = (volatile DevStat_t *)((char *)reg_mem_map + DEVSTAT_ADDR);
     m_adc_registr_lo = (volatile uint32_t *)((char *)reg_mem_map + ADCREGL_ADDR);
     m_adc_registr_hi = (volatile uint32_t *)((char *)reg_mem_map + ADCREGH_ADDR);
-    DBG_DEBUG("Firmware Vers:     %p (0x%02x)\n", (void *)m_fpga_ver_reg, FMWREG_ADDR);
-    DBG_DEBUG("Device status:     %p (0x%02x)\n", (void *)m_dev_stat_adr, DEVSTAT_ADDR);
-    DBG_DEBUG("Device control:    %p (0x%02x)\n", (void *)m_dev_ctrl_adr, DEVCTRL_ADDR);
-    DBG_DEBUG("ADC register LO:   %p (0x%02x)\n", (void *)m_adc_registr_lo, ADCREGL_ADDR);
-    DBG_DEBUG("ADC register Hi:   %p (0x%02x)\n", (void *)m_adc_registr_hi, ADCREGH_ADDR);
+    DBG_TRACE("Firmware Vers:     %p (0x%02x)\n", (void *)m_fpga_ver_reg, FMWREG_ADDR);
+    DBG_TRACE("Device status:     %p (0x%02x)\n", (void *)m_dev_stat_adr, DEVSTAT_ADDR);
+    DBG_TRACE("Device control:    %p (0x%02x)\n", (void *)m_dev_ctrl_adr, DEVCTRL_ADDR);
+    DBG_TRACE("ADC register LO:   %p (0x%02x)\n", (void *)m_adc_registr_lo, ADCREGL_ADDR);
+    DBG_TRACE("ADC register Hi:   %p (0x%02x)\n", (void *)m_adc_registr_hi, ADCREGH_ADDR);
 }

@@ -18,13 +18,13 @@
 #define MODE4_DEF 0x04    /** Input Switch/Gain - External / Gain:1.0 */
 #define REF_DEF   0x0A    /** External */
 
-volatile DevCmd_t *dev_ctrl_addr();
-volatile DevStat_t *dev_stat_addr();
-volatile uint32_t *fpga_ver_reg();
+volatile DevCmd_t *dev_ctrl_addr(void);
+volatile DevStat_t *dev_stat_addr(void);
+volatile uint32_t *fpga_ver_reg(void);
 void adc__write_dev_ctrl(uint32_t raw_cmd);
 
 void adc__setup_regs_addr(void *reg_mem_map);
-void adc__clear_regs_addr();
+void adc__clear_regs_addr(void);
 bool adc__read_register(int channel, reg_map_t reg_num, uint8_t *value);
 bool adc__write_register(int channel, reg_map_t reg_num, uint8_t value);
 bool adc__reset(int channel);

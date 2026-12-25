@@ -6,23 +6,24 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <sys/param.h>
 #include <unistd.h>
 
 #include "atlas.h"
-
-#include <inttypes.h>
-#include <stdlib.h>
-
+#include "adc_ctx.h"
+#include "atlas_packet.h"
 #include "atlas_socket.h"
 #include "cfg.h"
-#include "core.h"
 #include "dbg.h"
 #include "log.h"
+#include "sig.h"
 #include "wits.h"
 
-/*---------------------------------------------------------*/
+//-----------------------------------------------------------
 static atlas_t m_atlas = {
         .npnts = 500,
         .packet.nbytes = 0,
@@ -31,71 +32,133 @@ static atlas_t m_atlas = {
         .telemetry_target_path = NULL,
         .telemetry_tmp_path = NULL,
         .telemetry_fname = "telemetry-atlas.txt",
+        .data.press1 = {
+                .name = "Давление_№1_(ср)",
+                .chart_name = "Давление_№1_(PS1)",
+                .chnum = 1,
+        },
+        .data.press2 = {
+                .name = "Давление_№2_(ср)",
+                .chart_name = "Давление_№2_(PS2)",
+                .chnum = -1,
+        },
+        .data.hkld = {
+                .name = "Вес_(HKLD)",
+                .chart_name = "Вес_(HKLD)",
+                .chnum = 2,
+        },
+        .data.enc1_name = "Энкодер_№1",
+        .data.enc2_name = "Энкодер_№2",
+        .data.bpos_name = "Высота_блока_(BPOS)",
+
 };
 
-/*---------------------------------------------------------*/
+//-----------------------------------------------------------
 atlas_t *atlas(void)
 {
     return &m_atlas;
 }
 
-/*---------------------------------------------------------*/
-bool atlas_init(void)
+//-----------------------------------------------------------
+static void get_hookload(void)
 {
-    m_atlas.host_total = sizeof(m_atlas.host) / sizeof(m_atlas.host[0]);
-    const host_t *cfg_hosts = cfg()->atlas_host;
-    for (size_t i = 0; i < m_atlas.host_total; i++) {
-        memcpy(&m_atlas.host[i], &cfg_hosts[i], sizeof(m_atlas.host[0]));
-        m_atlas.host[i].sock1.fd = INVALID_SOCKET;
-        m_atlas.host[i].sock2.fd = INVALID_SOCKET;
+    if (!m_atlas.data.hkld.values) {
+        return;
     }
-
-    strncpy(m_atlas.serno, cfg()->serno, sizeof(m_atlas.serno) - 1);
-
-    atlas_packet_init();
-    if (!atlas_open_udp_socket()) {
-        return false;
+    m_atlas.data.HKLD24bit = m_atlas.data.hkld.avrg;
+    if (m_atlas.data.HKLD24bit < 0) {
+        m_atlas.data.HKLD24bit = 0;
     }
-
-    DBG_INFO("started\n");
-    return true;
+    m_atlas.data.HKLD16bit = (int16_t) ((uint32_t) m_atlas.data.HKLD24bit >> 8u);
 }
 
-/*---------------------------------------------------------*/
-void atlas_stop(void)
+//-----------------------------------------------------------
+static void get_encoders(void)
 {
-    DBG_TRACE("+\n");
-    atlas_socket_close();
-    atlas_packet_free();
-    close_telemetry();
+    m_atlas.data.encoder1 = adc_ctx()->enc1;
+    m_atlas.data.encoder2 = adc_ctx()->enc2;
 }
+
+//-----------------------------------------------------------
+static void get_pressure(void)
+{
+    int idx;
+    int chnum = m_atlas.data.press1.chnum;
+    if (chnum > 0) {
+        idx = chnum - 1;
+        m_atlas.data.press1.values = adc_ctx()->ch[idx].values;
+        m_atlas.data.press1.avrg = adc_ctx()->ch[idx].avrg;
+        m_atlas.data.press1.volt_avrg = adc_ctx()->ch[idx].volt_avrg;
+        m_atlas.data.press1.npnts = adc_ctx()->npnts;
+    }
+
+    chnum = m_atlas.data.press2.chnum;
+    if (chnum > 0) {
+        idx = chnum - 1;
+        m_atlas.data.press2.values = adc_ctx()->ch[idx].values;
+        m_atlas.data.press2.avrg = adc_ctx()->ch[idx].avrg;
+        m_atlas.data.press2.volt_avrg = adc_ctx()->ch[idx].volt_avrg;
+        m_atlas.data.press2.npnts = adc_ctx()->npnts;
+    }
+
+    chnum = m_atlas.data.hkld.chnum;
+    if (chnum > 0) {
+        idx = chnum - 1;
+        m_atlas.data.hkld.values = adc_ctx()->ch[idx].values;
+        m_atlas.data.hkld.avrg = adc_ctx()->ch[idx].avrg;
+        m_atlas.data.hkld.volt_avrg = adc_ctx()->ch[idx].volt_avrg;
+        m_atlas.data.hkld.npnts = adc_ctx()->npnts;
+    }
+
+    m_atlas.data.npnts = adc_ctx()->npnts;
+}
+
+#if 0
+//-----------------------------------------------------------
+static void reset_atlas_data(void)
+{
+    m_atlas.data.press1.values = NULL;
+    m_atlas.data.press1.avrg = 0;
+    m_atlas.data.press1.volt_avrg = 0;
+
+    m_atlas.data.press2.values = NULL;
+    m_atlas.data.press2.avrg = 0;
+    m_atlas.data.press2.volt_avrg = 0;
+
+    m_atlas.data.hkld.values = NULL;
+    m_atlas.data.hkld.avrg = 0;
+    m_atlas.data.hkld.volt_avrg = 0;
+}
+#endif
 
 //---------------------------------------------------------
-void atlas_data_send(void)
+static const char *channel_name(const int chnum)
 {
-    atlas_make_binary_packet();
-
-    DBG_DEBUG(">>> Atlas packet #%-2d - %u ms (size: %d)\n",
-              m_atlas.packet.rtp.fixed_part.seqnum,
-              m_atlas.packet.rtp.fixed_part.timerange,
-              m_atlas.packet.nbytes);
-
-    atlas_socket_send();
-}
-
-//---------------------------------------------------------
-void close_telemetry(void)
-{
-    if (m_atlas.telemetry_fd >= 0) {
-        close(m_atlas.telemetry_fd);
-        m_atlas.telemetry_fd = -1;
+    // ch: [1..4]
+    const char *name = NULL;
+    if (chnum == m_atlas.data.press1.chnum) {
+        name = "ps1";
+    } else if (chnum == m_atlas.data.press2.chnum) {
+        name = "ps2";
+    } else if (chnum == m_atlas.data.hkld.chnum) {
+        name = "hkld";
     }
 
-    free(m_atlas.telemetry_target_path);
-    m_atlas.telemetry_target_path = NULL;
+    if (name == NULL) {
+        if (chnum == 1) {
+            name = "ch1";
+        } else if (chnum == 2) {
+            name = "ch2";
+        } else if (chnum == 3) {
+            name = "ch3";
+        } else if (chnum == 4) {
+            name = "ch4";
+        } else {
+            name = "chX";
+        }
+    }
 
-    free(m_atlas.telemetry_tmp_path);
-    m_atlas.telemetry_tmp_path = NULL;
+    return name;
 }
 
 //---------------------------------------------------------
@@ -151,46 +214,27 @@ static bool open_telemetry(void)
 }
 
 //---------------------------------------------------------
-static const char *channel_name(const int ch)
+void close_telemetry(void)
 {
-    const char *channel_name = "chx";
-    if (cfg()->total_channels == 2) {
-        if (ch == 0) {
-            channel_name = "ps1";
-        } else if (ch == 1) {
-            channel_name = "hkld";
-        } else if (ch == 2) {
-            channel_name = "ch3";
-        } else if (ch == 3) {
-            channel_name = "ch4";
-        }
-    } else if (cfg()->total_channels == 3) {
-        if (ch == 0) {
-            channel_name = "ps1";
-        } else if (ch == 1) {
-            channel_name = "ps2";
-        } else if (ch == 2) {
-            channel_name = "hkld";
-        } else if (ch == 3) {
-            channel_name = "ch4";
-        }
-    } else if (cfg()->total_channels == 4) {
-        if (ch == 0) {
-            channel_name = "ps1";
-        } else if (ch == 1) {
-            channel_name = "ps2";
-        } else if (ch == 2) {
-            channel_name = "ch3";
-        } else if (ch == 3) {
-            channel_name = "hkld";
-        }
+    if (m_atlas.telemetry_fd >= 0) {
+        close(m_atlas.telemetry_fd);
+        m_atlas.telemetry_fd = -1;
     }
-    return channel_name;
+
+    free(m_atlas.telemetry_target_path);
+    m_atlas.telemetry_target_path = NULL;
+
+    free(m_atlas.telemetry_tmp_path);
+    m_atlas.telemetry_tmp_path = NULL;
 }
 
 //---------------------------------------------------------
 void write_telemetry(void)
 {
+    if (signal_got_stop()) {
+        return;
+    }
+
     if (!open_telemetry()) {
         return;
     }
@@ -199,21 +243,37 @@ void write_telemetry(void)
     size_t offset = 0;
     int written;
 
-    for (int ch = 0; ch < 4; ch++) {
-        const char *ch_name = channel_name(ch);
-
+    for (int chnum = 1; chnum <= 4; chnum++) {
         if (offset >= sizeof(buf)) {
             break;
         }
 
+        const char *ch_name = channel_name(chnum);
         written = snprintf(buf + offset, sizeof(buf) - offset, "%s: ", ch_name);
         if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
             break;
         }
         offset += (size_t) written;
 
+        const atlas_data_value_t *data = NULL;
+        if (chnum == m_atlas.data.press1.chnum) {
+            data = &m_atlas.data.press1;
+        } else if (chnum == m_atlas.data.press2.chnum) {
+            data = &m_atlas.data.press2;
+        } else if (chnum == m_atlas.data.hkld.chnum) {
+            data = &m_atlas.data.hkld;
+        }
+        if (!data || !data->values) {
+            written = snprintf(buf + offset, sizeof(buf) - offset, "%s", "\n");
+            if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
+                break;
+            }
+            offset += (size_t) written;
+            continue;
+        }
+
         for (uint16_t n = 0; n < m_atlas.npnts; ++n) {
-            written = snprintf(buf + offset, sizeof(buf) - offset, "%" PRId32 " ", core()->data.values[ch].points[n]);
+            written = snprintf(buf + offset, sizeof(buf) - offset, "%" PRId32 " ", data->values[n]);
             if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
                 break;
             }
@@ -226,8 +286,8 @@ void write_telemetry(void)
         written = snprintf(buf + offset, sizeof(buf) - offset,
                            "%s_avg: %06X num\n"
                            "%s_avg_v: %.6f V\n",
-                           ch_name, core()->data.values[ch].avrg,
-                           ch_name, core()->data.values[ch].avrg_volt);
+                           ch_name, data->avrg,
+                           ch_name, data->volt_avrg);
         if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
             break;
         }
@@ -241,10 +301,10 @@ void write_telemetry(void)
                        "channels: %d\n"
                        "adc_ref: %0.2f v\n"
                        "adc_scale: %.16f v/bit\n",
-                       core()->data.encoder1,
-                       core()->data.encoder2,
+                       adc_ctx()->enc1,
+                       adc_ctx()->enc2,
                        cfg()->atlas_proto_ver,
-                       cfg()->total_channels,
+                       cfg()->total_ps_sensors,
                        cfg()->esz7_dev.ref,
                        cfg()->esz7_dev.scale);
     if (written > 0 && (size_t) written < sizeof(buf) - offset) {
@@ -309,4 +369,67 @@ void write_telemetry(void)
             DBG_ERROR("rename() failed: (%d) %s\n", errno, strerror(errno));
         }
     }
+}
+
+//---------------------------------------------------------
+void atlas_data_send(void)
+{
+    atlas_make_binary_packet();
+
+    DBG_DEBUG(">>> Atlas packet #%-2d - %u ms (size: %d)\n",
+              m_atlas.packet.rtp.fixed_part.seqnum,
+              m_atlas.packet.rtp.fixed_part.timerange,
+              m_atlas.packet.nbytes);
+
+    atlas_socket_send();
+}
+
+//-----------------------------------------------------------
+void atlas_process_adc_frame(void)
+{
+    get_pressure();
+    get_encoders();
+    get_hookload();
+
+    atlas_data_send();
+    wits_send_data();
+    write_telemetry();
+    //reset_atlas_data();
+}
+
+//-----------------------------------------------------------
+void atlas_close(void)
+{
+    DBG_TRACE("+\n");
+    atlas_socket_close();
+    atlas_packet_free();
+    close_telemetry();
+}
+
+//-----------------------------------------------------------
+bool atlas_init(void)
+{
+    m_atlas.host_total = sizeof(m_atlas.host) / sizeof(m_atlas.host[0]);
+    const host_t *cfg_hosts = cfg()->atlas_host;
+    for (size_t i = 0; i < m_atlas.host_total; i++) {
+        memcpy(&m_atlas.host[i], &cfg_hosts[i], sizeof(m_atlas.host[0]));
+        m_atlas.host[i].sock1.fd = INVALID_SOCKET;
+        m_atlas.host[i].sock2.fd = INVALID_SOCKET;
+    }
+
+    strncpy(m_atlas.serno, cfg()->serno, sizeof(m_atlas.serno) - 1);
+
+    m_atlas.data.press1.chnum = MIN(cfg()->press1_chnum, 4);
+    m_atlas.data.press2.chnum = MIN(cfg()->press2_chnum, 4);
+    m_atlas.data.hkld.chnum = MIN(cfg()->hkld_chnum, 4);
+
+    if (!atlas_packet_init()) {
+        return false;
+    }
+    if (!atlas_open_udp_socket()) {
+        return false;
+    }
+
+    DBG_INFO("started\n");
+    return true;
 }

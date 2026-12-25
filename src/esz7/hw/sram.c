@@ -13,38 +13,40 @@
 #include "esz7_dev_regs.h"
 #include "sram.h"
 
+#include "adc_ctx.h"
+
 static volatile CtrlMem_t *CtrlMem = NULL;
 static volatile StatMem_t *StatMem = NULL;
 static volatile LenMem_t *Mem0Len = NULL;
 static volatile LenMem_t *Mem1Len = NULL;
 
 static sram_t m_sram = {
-    .numChannels = sizeof(m_sram.mem) / sizeof(m_sram.mem[0]),
-    .max_recs    = SRAM_MAX_RECS,
-    .mem_size    = sizeof(sram_mem_t),
-    .addr        = {
-        SRAM_ADDR0,
-        SRAM_ADDR1,
-        SRAM_ADDR2,
-        SRAM_ADDR3,
-    },
-    .next_bundle = {0, 0, 0, 0},
+        .numChannels = sizeof(m_sram.mem) / sizeof(m_sram.mem[0]),
+        .max_recs = SRAM_MAX_RECS,
+        .mem_size = sizeof(sram_mem_t),
+        .addr = {
+                SRAM_ADDR0,
+                SRAM_ADDR1,
+                SRAM_ADDR2,
+                SRAM_ADDR3,
+        },
+        .next_bundle = {0, 0, 0, 0},
 };
 
 //---------------------------------------------------------
-sram_t *sram()
+sram_t *sram(void)
 {
     return &m_sram;
 }
 
 //---------------------------------------------------------
-int sram_total_channels()
+int sram_total_channels(void)
 {
     return m_sram.numChannels;
 }
 
 //---------------------------------------------------------
-int sram_mem_size()
+int sram_mem_size(void)
 {
     return m_sram.mem_size;
 }
@@ -72,15 +74,15 @@ sram_mem_t *sram_mem(const int channel)
 }
 
 //---------------------------------------------------------
-void sram_mem_clear()
+void sram_mem_clear(void)
 {
     const size_t words64 = sizeof(sram_mem_t) / sizeof(uint64_t);
     for (int i = 0; i < sram_total_channels(); i++) {
-        volatile uint64_t *dst = (volatile uint64_t *)m_sram.mem[i];
+        volatile uint64_t *dst = (volatile uint64_t *) m_sram.mem[i];
         if (!dst) {
             continue;
         }
-        DBG_DEBUG("clear mem::%p of %zu (0x%zX) bytes\n", (void *)dst, sizeof(sram_mem_t), sizeof(sram_mem_t));
+        DBG_TRACE("clear mem::%p of %zu (0x%zX) bytes\n", (void *)dst, sizeof(sram_mem_t), sizeof(sram_mem_t));
         for (size_t w = 0; w < words64; w++) {
             dst[w] = 0ULL;
         }
@@ -89,7 +91,7 @@ void sram_mem_clear()
 }
 
 //---------------------------------------------------------
-void sram_clear_reg_addr()
+void sram_clear_reg_addr(void)
 {
     CtrlMem = NULL;
     StatMem = NULL;
@@ -105,19 +107,19 @@ void sram_clear_reg_addr()
 //---------------------------------------------------------
 void sram_setup_reg_addr(const mem_cfg_t *mem)
 {
-    CtrlMem = (volatile CtrlMem_t *)((uint8_t *)mem->reg_mem_map + SRAM_ADCDEV_ADDR);
-    StatMem = (volatile StatMem_t *)((uint8_t *)mem->reg_mem_map + SRAM_STATREG_ADDR);
-    Mem0Len = (volatile LenMem_t  *)((uint8_t *)mem->reg_mem_map + SRAM_BUFLEN0_ADDR);
-    Mem1Len = (volatile LenMem_t  *)((uint8_t *)mem->reg_mem_map + SRAM_BUFLEN1_ADDR);
+    CtrlMem = (volatile CtrlMem_t *) ((uint8_t *) mem->reg_mem_map + SRAM_ADCDEV_ADDR);
+    StatMem = (volatile StatMem_t *) ((uint8_t *) mem->reg_mem_map + SRAM_STATREG_ADDR);
+    Mem0Len = (volatile LenMem_t *) ((uint8_t *) mem->reg_mem_map + SRAM_BUFLEN0_ADDR);
+    Mem1Len = (volatile LenMem_t *) ((uint8_t *) mem->reg_mem_map + SRAM_BUFLEN1_ADDR);
 
-    m_sram.mem[0] = (sram_mem_t *)mem->sram_map[0];
-    m_sram.mem[1] = (sram_mem_t *)mem->sram_map[1];
-    m_sram.mem[2] = (sram_mem_t *)mem->sram_map[2];
-    m_sram.mem[3] = (sram_mem_t *)mem->sram_map[3];
-    DBG_DEBUG("SRAM Control:    %p (0x%02x)\n", (void *)CtrlMem, SRAM_ADCDEV_ADDR);
-    DBG_DEBUG("SRAM Status:     %p (0x%02x)\n", (void *)StatMem, SRAM_STATREG_ADDR);
-    DBG_DEBUG("SRAM memory:     %p %p %p %p\n",
-        (void *)m_sram.mem[0], (void *)m_sram.mem[1], (void *)m_sram.mem[2], (void *)m_sram.mem[3]);
+    m_sram.mem[0] = (sram_mem_t *) mem->sram_map[0];
+    m_sram.mem[1] = (sram_mem_t *) mem->sram_map[1];
+    m_sram.mem[2] = (sram_mem_t *) mem->sram_map[2];
+    m_sram.mem[3] = (sram_mem_t *) mem->sram_map[3];
+    DBG_TRACE("SRAM Control:    %p (0x%02x)\n", (void *)CtrlMem, SRAM_ADCDEV_ADDR);
+    DBG_TRACE("SRAM Status:     %p (0x%02x)\n", (void *)StatMem, SRAM_STATREG_ADDR);
+    DBG_TRACE("SRAM memory:     %p %p %p %p\n",
+              (void *)m_sram.mem[0], (void *)m_sram.mem[1], (void *)m_sram.mem[2], (void *)m_sram.mem[3]);
 }
 
 //---------------------------------------------------------
@@ -217,18 +219,18 @@ void sram_init(const int length)
     sram_mem_clear();
     memset(m_sram.next_bundle, 0, sizeof(m_sram.next_bundle));
     CtrlMem_t ctrl = {0};
-    const uint32_t len = (length > 511) ? 511u : (uint32_t)length;
+    const uint32_t len = (length > 511) ? 511u : (uint32_t) length;
     for (int channel = 1; channel <= sram_total_channels(); channel++) {
         ctrl.Channel = channel_to_onehot(channel);
         ctrl.GvnLenBuf = len;
         ctrl.ClrRdy0 = 1;
         ctrl.ClrRdy1 = 1;
-        DBG_DEBUG("set sram-%d length: %u\n", channel, ctrl.GvnLenBuf);
+        DBG_TRACE("set sram-%d length: %u\n", channel, ctrl.GvnLenBuf);
         sram_write_ctrl_reg(&ctrl);
     }
     SramStat_t sram_stat;
     sram_status_get_status(&sram_stat);
-    DBG_DEBUG("sram status: %s\n", sram_print_status(&sram_stat));
+    DBG_TRACE("sram status: %s\n", sram_print_status(&sram_stat));
 }
 
 //---------------------------------------------------------

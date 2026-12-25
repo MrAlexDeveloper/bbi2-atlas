@@ -34,5 +34,6 @@ typedef struct heartbeat_t
 heartbeat_t *heartbeat(void);
 bool heartbeat_run(void);
 void heartbeat_thread_stop(void);
+void heartbeat_mulfunction_led(void);
 
 #endif // HEARTBEAT_H

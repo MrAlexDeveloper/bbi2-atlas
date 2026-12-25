@@ -12,10 +12,11 @@
 
 #include "atlas_t.h"
 
-atlas_t *atlas();
-bool atlas_init();
-void atlas_stop();
-void atlas_data_send();
-void write_telemetry();
-void close_telemetry();
-#endif //ATLAS__H_
+atlas_t *atlas(void);
+bool atlas_init(void);
+void atlas_close(void);
+void atlas_data_send(void);
+void write_telemetry(void);
+void close_telemetry(void);
+void atlas_process_adc_frame(void);
+#endif // ATLAS__H_
