@@ -38,8 +38,6 @@ typedef struct atlas_data_t
     int32_t HKLD24bit;  // A2D для веса (Hookload)
     int16_t HKLD16bit;  // A2D downscaled to 16 bit для веса
 
-    const char *bpos_name;
-
     int npnts;
 } atlas_data_t;
 

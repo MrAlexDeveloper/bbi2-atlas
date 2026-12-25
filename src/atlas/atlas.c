@@ -32,25 +32,6 @@ static atlas_t m_atlas = {
         .telemetry_target_path = NULL,
         .telemetry_tmp_path = NULL,
         .telemetry_fname = "telemetry-atlas.txt",
-        .data.press1 = {
-                .name = "Давление_№1_(ср)",
-                .chart_name = "Давление_№1_(PS1)",
-                .chnum = 1,
-        },
-        .data.press2 = {
-                .name = "Давление_№2_(ср)",
-                .chart_name = "Давление_№2_(PS2)",
-                .chnum = -1,
-        },
-        .data.hkld = {
-                .name = "Вес_(HKLD)",
-                .chart_name = "Вес_(HKLD)",
-                .chnum = 2,
-        },
-        .data.enc1_name = "Энкодер_№1",
-        .data.enc2_name = "Энкодер_№2",
-        .data.bpos_name = "Высота_блока_(BPOS)",
-
 };
 
 //-----------------------------------------------------------
@@ -263,6 +244,7 @@ void write_telemetry(void)
         } else if (chnum == m_atlas.data.hkld.chnum) {
             data = &m_atlas.data.hkld;
         }
+
         if (!data || !data->values) {
             written = snprintf(buf + offset, sizeof(buf) - offset, "%s", "\n");
             if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
@@ -284,8 +266,12 @@ void write_telemetry(void)
         }
 
         written = snprintf(buf + offset, sizeof(buf) - offset,
+                           "%s_name: %s\n"
+                           "%s_chart_name: %s\n"
                            "%s_avg: %06X num\n"
                            "%s_avg_v: %.6f V\n",
+                           ch_name, data->name,
+                           ch_name, data->chart_name,
                            ch_name, data->avrg,
                            ch_name, data->volt_avrg);
         if (written < 0 || (size_t) written >= sizeof(buf) - offset) {
@@ -310,41 +296,6 @@ void write_telemetry(void)
     if (written > 0 && (size_t) written < sizeof(buf) - offset) {
         offset += (size_t) written;
     }
-#if 0
-    written = snprintf(buf + offset, sizeof(buf) - offset,
-                       "wits: %d %d\n"
-                       "sentok: %d %d\n",
-                       wits()->send_ok,
-                       wits()->send_error,
-                       m_atlas.send_ok,
-                       m_atlas.send_error);
-    if (written > 0 && (size_t) written < sizeof(buf) - offset) {
-        offset += (size_t) written;
-    }
-#endif
-
-#if 0
-    for (size_t i = 0; i < m_atlas.host_total; ++i) {
-        if (offset >= sizeof(buf)) {
-            break;
-        }
-        if (m_atlas.host[i].name[0] != 0) {
-            written = snprintf(buf + offset, sizeof(buf) - offset,
-                               "sendto%zu: %s;%u;%s;%u;%s\n",
-                               i + 1,
-                               m_atlas.host[i].name,
-                               m_atlas.host[i].port1,
-                               m_atlas.host[i].status1,
-                               m_atlas.host[i].port2,
-                               m_atlas.host[i].status2);
-        } else {
-            written = snprintf(buf + offset, sizeof(buf) - offset, "sendto%zu: ;;;;\n", i + 1);
-        }
-        if (written > 0 && (size_t) written < sizeof(buf) - offset) {
-            offset += (size_t) written;
-        }
-    }
-#endif
 
     size_t total_written = 0;
     bool write_ok = true;
@@ -409,6 +360,21 @@ void atlas_close(void)
 //-----------------------------------------------------------
 bool atlas_init(void)
 {
+    m_atlas.data.press1.name = "Давление_№1_(ср)";
+    m_atlas.data.press1.chart_name = m_atlas.data.press1.name;
+    m_atlas.data.press1.chnum = 1;
+
+    m_atlas.data.press2.name = "Давление_№2_(ср)";
+    m_atlas.data.press2.chart_name = m_atlas.data.press2.name;
+    m_atlas.data.press2.chnum = -1;
+
+    m_atlas.data.hkld.name = "Вес_(HKLD)";
+    m_atlas.data.hkld.chart_name = m_atlas.data.hkld.name;
+    m_atlas.data.hkld.chnum = 2;
+
+    m_atlas.data.enc1_name = "Энкодер_№1";
+    m_atlas.data.enc2_name = "Энкодер_№2";
+
     m_atlas.host_total = sizeof(m_atlas.host) / sizeof(m_atlas.host[0]);
     const host_t *cfg_hosts = cfg()->atlas_host;
     for (size_t i = 0; i < m_atlas.host_total; i++) {
